@@ -1,4 +1,4 @@
-# Chroms Engine v1.2.3 — documentation
+# Chroms Engine v1.3.0 — documentation
 
 Chroms is a dependency-free 2D engine for the browser. It draws with Canvas 2D, ships as a single `chroms.js`, and keeps gameplay code in `Scene` subclasses.
 
@@ -123,6 +123,8 @@ Russian translation: [`../ru/index.md`](../ru/index.md).
 
 **1.2.0 additions** — multiple active scenes (`scene.launch`, `bringToTop`, `isActive`, `game.getActiveScenes`), collision groups/masks (`setCollisionGroup`, `setCollidesWith`, `setCollisionMatrix`), UI widgets (`add.slider`, `add.progressBar`, `add.toggle`), `add.polygon`, `sprite.setTint`, `object.setInteractive` with pointer events, key chords, `repeatDelay` and color tweens, `storage.export/import`, `musicPause/musicResume`, tilemap object layers, `physics.moveTo`.
 
+**1.3.0 additions** — the official project/version CLI (`chroms status`, `chroms versions`, `chroms use VERSION`) with exact-version lockfiles, cached bundles, SHA-256 integrity checks, backups and rollback; five math helpers (`moveTowards`, `normalizeAngle`, `lerpAngle`, `pingPong`, `roundTo`); and five physics queries (`raycastAll`, `queryCircle`, `overlapCircle`, `overlapRect`, `overlapPoint`). This release also fixes pointer/drag coordinate conversion, Canvas state leaks, unsafe config merges, HTTP asset failures, invalid spritesheets, disabled physics, fast-body/tilemap tunneling and hidden-tab simulation. See the [CLI guide](project-manager.md).
+
 **1.2.3 additions** — project manifests (`chroms.config.json`, `Chroms.loadConfig`, `Chroms.validateConfig`, `game.project`), version range helpers (`Chroms.satisfies`, `Chroms.compareVersions`, `Chroms.isCompatible`) and the fixes listed below.
 
 **1.2.2 fixes** — pointer input respects scene status and `scene.blockInput`, hit tests and drags follow `Container` transforms, `wake()` restores a paused scene, cancelled fades and pans clear their references, `Tween.stop()` calls `onStop`, scene starts during loading are queued, and the error overlay resets the canvas transform before drawing.
@@ -191,4 +193,4 @@ An engine-version mismatch never blocks the game: `loadConfig` warns, `game.even
 
 ## Version
 
-Current version: **1.2.3**. `Chroms.version` and `Chroms.VERSION` expose it at runtime.
+Current version: **1.3.0**. `Chroms.version` and `Chroms.VERSION` expose it at runtime.

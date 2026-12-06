@@ -1,7 +1,7 @@
-/*! Chroms Engine v1.2.3 | built 2026-11-27 | docs: docs/en/index.md / docs/ru/index.md */
+/*! Chroms Engine v1.3.0 | docs: docs/en/index.md / docs/ru/index.md */
 /* ---- 00-core.js ---- */
 /**
- * Chroms Engine v1.2.3
+ * Chroms Engine v1.3.0
  * A modular 2D game engine for the browser, designed for humans and AI agents.
  * The API is inspired by Phaser 3: Scene subclasses, an `add` factory, groups,
  * tweens, timers and a camera, reimplemented for Canvas 2D with no dependencies.
@@ -12,7 +12,7 @@
 (function (global) {
   'use strict';
 
-  const VERSION = '1.2.3';
+  const VERSION = '1.3.0';
   let _uid = 0;
 
   function uid(prefix) {
@@ -24,25 +24,45 @@
     return !!value && typeof value === 'object' && !Array.isArray(value);
   }
 
+  function setOwnValue(target, key, value) {
+    Object.defineProperty(target, key, {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value
+    });
+  }
+
   function clone(value) {
     if (Array.isArray(value)) return value.map(clone);
     if (!isObject(value)) return value;
     const out = {};
-    for (const key in value) out[key] = clone(value[key]);
+    Object.keys(value).forEach((key) => setOwnValue(out, key, clone(value[key])));
     return out;
   }
 
   function deepMerge(target, source) {
     if (!isObject(target)) return clone(source);
-    for (const key in source) {
+    if (!isObject(source)) return target;
+    Object.keys(source).forEach((key) => {
       const value = source[key];
-      if (isObject(value) && isObject(target[key])) {
-        target[key] = deepMerge(target[key], value);
+      const current = Object.prototype.hasOwnProperty.call(target, key) ? target[key] : undefined;
+      if (isObject(value) && isObject(current)) {
+        setOwnValue(target, key, deepMerge(current, value));
       } else {
-        target[key] = clone(value);
+        setOwnValue(target, key, clone(value));
       }
-    }
+    });
     return target;
+  }
+
+  function withCanvasState(ctx, callback) {
+    ctx.save();
+    try {
+      return callback();
+    } finally {
+      ctx.restore();
+    }
   }
 
   /**
@@ -69,6 +89,33 @@
     smoothstep(t) {
       t = MathUtils.clamp01(t);
       return t * t * (3 - 2 * t);
+    },
+    /** Move a scalar toward a target by at most maxDelta without overshooting. */
+    moveTowards(current, target, maxDelta) {
+      const delta = target - current;
+      if (Math.abs(delta) <= Math.max(0, maxDelta)) return target;
+      return current + Math.sign(delta) * Math.max(0, maxDelta);
+    },
+    /** Normalize a radian angle to the interval [0, 2π). */
+    normalizeAngle(radians) {
+      return MathUtils.wrap(radians, 0, MathUtils.PI2);
+    },
+    /** Interpolate radian angles along the shortest arc; the result is in [0, 2π). */
+    lerpAngle(from, to, t) {
+      const delta = MathUtils.wrap(to - from + Math.PI, 0, MathUtils.PI2) - Math.PI;
+      return MathUtils.normalizeAngle(from + delta * t);
+    },
+    /** Repeat a value in a triangular wave from 0 to length and back. */
+    pingPong(value, length) {
+      if (!(length > 0)) return 0;
+      const phase = MathUtils.wrap(value, 0, length * 2);
+      return length - Math.abs(phase - length);
+    },
+    /** Round to a number of decimal places (negative places round to tens, hundreds, etc.). */
+    roundTo(value, decimals) {
+      const places = decimals === undefined ? 0 : decimals;
+      const factor = Math.pow(10, places);
+      return Math.round(value * factor) / factor;
     },
     sign(value) {
       return value < 0 ? -1 : value > 0 ? 1 : 0;
@@ -330,6 +377,9 @@
     }
     save(key, value) {
       const raw = JSON.stringify(value);
+      if (raw === undefined) {
+        throw new TypeError('[Chroms] Stored values must be JSON-serializable');
+      }
       if (this.available) {
         try {
           global.localStorage.setItem(this._key(key), raw);
@@ -652,7 +702,11 @@
     if (!match) return null;
     const operator = match[1] || '';
     const parts = [match[2], match[3], match[4]];
-    if (parts[0] === 'x' || parts[0] === 'X' || parts[0] === '*') return { any: true };
+    const wildcard = (part) => part !== undefined && /^[xX*]$/.test(part);
+    if (wildcard(parts[0])) {
+      return parts[1] === undefined && parts[2] === undefined ? { any: true } : null;
+    }
+    if (wildcard(parts[1]) && parts[2] !== undefined && !wildcard(parts[2])) return null;
     const base = {
       major: Number(parts[0]),
       minor: parts[1] === undefined || /^[xX*]$/.test(parts[1]) ? null : Number(parts[1]),
@@ -719,6 +773,14 @@
     if (parsed.any) return true;
     const base = parsed.base;
     const operator = parsed.operator;
+    // Bare versions are shorthand ranges: 1.x, 1.2.x and 1.2 match their prefix.
+    if (operator === '' || operator === '=') {
+      return (
+        target.major === base.major &&
+        (base.minor === null || target.minor === base.minor) &&
+        (base.patch === null || target.patch === base.patch)
+      );
+    }
     if (base.minor === null && base.patch === null) {
       // '^1', '~1', '>=1', '1' — major-only comparisons.
       const delta = compareNumbers(target.major, base.major);
@@ -893,7 +955,7 @@
       this.queue = [];
       this.images = {};
       this.audios = {};
-      this.json = {};
+      this.jsonAssets = {};
       this.texts = {};
       this.spritesheets = {};
       this.atlases = {};
@@ -927,14 +989,22 @@
      */
     spritesheet(key, url, frameWidth, frameHeight, options) {
       const opts = options || {};
+      if (!Number.isFinite(frameWidth) || frameWidth <= 0 || !Number.isFinite(frameHeight) || frameHeight <= 0) {
+        throw new RangeError('[Chroms] Sprite sheet frame dimensions must be positive finite numbers');
+      }
+      const margin = opts.margin === undefined ? 0 : opts.margin;
+      const spacing = opts.spacing === undefined ? 0 : opts.spacing;
+      if (!Number.isFinite(margin) || margin < 0 || !Number.isFinite(spacing) || spacing < 0) {
+        throw new RangeError('[Chroms] Sprite sheet margin and spacing must be non-negative finite numbers');
+      }
       this.queue.push({
         type: 'spritesheet',
         key,
         url,
         frameWidth,
         frameHeight,
-        margin: opts.margin || 0,
-        spacing: opts.spacing || 0
+        margin,
+        spacing
       });
       return this;
     }
@@ -951,7 +1021,7 @@
       return this.audios[key] || null;
     }
     getJSON(key, fallback) {
-      return key in this.json ? this.json[key] : fallback === undefined ? null : fallback;
+      return key in this.jsonAssets ? this.jsonAssets[key] : fallback === undefined ? null : fallback;
     }
     getText(key, fallback) {
       return key in this.texts ? this.texts[key] : fallback === undefined ? null : fallback;
@@ -960,7 +1030,7 @@
       return (
         this.images[key] ||
         this.audios[key] ||
-        this.json[key] ||
+        this.jsonAssets[key] ||
         this.texts[key] ||
         this.spritesheets[key] ||
         this.atlases[key] ||
@@ -996,7 +1066,7 @@
       return (
         key in this.images ||
         key in this.audios ||
-        key in this.json ||
+        key in this.jsonAssets ||
         key in this.texts ||
         key in this.spritesheets ||
         key in this.atlases
@@ -1089,6 +1159,10 @@
             const fh = item.frameHeight;
             const cols = Math.max(1, Math.floor((img.width - item.margin) / (fw + item.spacing)));
             const rows = Math.max(1, Math.floor((img.height - item.margin) / (fh + item.spacing)));
+            if (!Number.isFinite(cols * rows) || cols * rows > 100000) {
+              fail(new RangeError('Sprite sheet contains too many frames (limit: 100000)'));
+              return;
+            }
             for (let row = 0; row < rows; row += 1) {
               for (let col = 0; col < cols; col += 1) {
                 frames.push({
@@ -1155,7 +1229,10 @@
           img.src = item.url;
           if (typeof item.dataOrUrl === 'string') {
             fetch(item.dataOrUrl)
-              .then((res) => res.json())
+              .then((res) => {
+                if (!res || res.ok === false) throw new Error('Atlas data request failed (' + (res && res.status) + ')');
+                return res.json();
+              })
               .then((value) => {
                 data = value;
                 finish();
@@ -1189,15 +1266,21 @@
           audio.load();
         } else if (item.type === 'json') {
           fetch(item.url)
-            .then((res) => res.json())
+            .then((res) => {
+              if (!res || res.ok === false) throw new Error('JSON request failed (' + (res && res.status) + '): ' + item.url);
+              return res.json();
+            })
             .then((value) => {
-              this.json[item.key] = value;
+              this.jsonAssets[item.key] = value;
               tick(item);
             })
             .catch(fail);
         } else if (item.type === 'text') {
           fetch(item.url)
-            .then((res) => res.text())
+            .then((res) => {
+              if (!res || res.ok === false) throw new Error('Text request failed (' + (res && res.status) + '): ' + item.url);
+              return res.text();
+            })
             .then((value) => {
               this.texts[item.key] = value;
               tick(item);
@@ -1234,6 +1317,7 @@
         button: 0
       };
       this.pointers = new Map();
+      this._primaryPointerId = null;
       this.combos = {};
       this.wheelDelta = 0;
       this.enabled = true;
@@ -1276,6 +1360,7 @@
         this.justPressed = {};
         this.justReleased = {};
         this.pointers.clear();
+        this._primaryPointerId = null;
         this.pointer.isDown = false;
         this.pointer.justDown = false;
         this.pointer.justUp = false;
@@ -1286,6 +1371,9 @@
         if (!this.enabled) return;
         canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
         const point = this._pointFromEvent(e);
+        this.pointers.set(e.pointerId, { x: point.x, y: point.y, isDown: true });
+        if (this._primaryPointerId !== null) return;
+        this._primaryPointerId = e.pointerId;
         this.pointer.x = point.x;
         this.pointer.y = point.y;
         this.pointer.isDown = true;
@@ -1293,24 +1381,28 @@
         this.pointer.downTime = performance.now();
         this.pointer.button = e.button || 0;
         this._pressure = e.pressure === undefined ? 1 : e.pressure;
-        this.pointers.set(e.pointerId, { x: point.x, y: point.y, isDown: true });
         if (this._dragTargets.length) this._beginDrag();
       });
       on(canvas, 'pointermove', (e) => {
         if (!this.enabled) return;
         const point = this._pointFromEvent(e);
-        this.pointer.x = point.x;
-        this.pointer.y = point.y;
         if (this.pointers.has(e.pointerId)) {
           const p = this.pointers.get(e.pointerId);
           p.x = point.x;
           p.y = point.y;
         }
+        if (this._primaryPointerId !== null && e.pointerId !== this._primaryPointerId) return;
+        this.pointer.x = point.x;
+        this.pointer.y = point.y;
         if (this._dragging) this._dragMove();
       });
       const releasePointer = (e) => {
         if (!this.enabled) return;
-        if (e && this.pointers.has(e.pointerId)) this.pointers.delete(e.pointerId);
+        if (e) {
+          if (this.pointers.has(e.pointerId)) this.pointers.delete(e.pointerId);
+          if (e.pointerId !== this._primaryPointerId) return;
+        }
+        this._primaryPointerId = null;
         if (this.pointer.isDown) {
           this.pointer.justUp = true;
           this.pointer.isDown = false;
@@ -1426,11 +1518,20 @@
       this._hovered = this._hovered.filter((item) => item !== object);
       return object;
     }
+    _pointForObject(object) {
+      const screen =
+        object && typeof object.inScreenSpace === 'function'
+          ? object.inScreenSpace()
+          : object && typeof object.isScreenSpace === 'function' && object.isScreenSpace();
+      if (screen) return { x: this.pointer.x, y: this.pointer.y };
+      const camera = object && object.scene && object.scene.camera;
+      if (camera && typeof camera.screenToWorld === 'function') {
+        return camera.screenToWorld(this.pointer.x, this.pointer.y);
+      }
+      return { x: this.pointer.worldX, y: this.pointer.worldY };
+    }
     _interactivePoint(object) {
-      const screen = typeof object.isScreenSpace === 'function' && object.isScreenSpace();
-      return screen
-        ? { x: this.pointer.x, y: this.pointer.y }
-        : { x: this.pointer.worldX, y: this.pointer.worldY };
+      return this._pointForObject(object);
     }
     /**
      * True while a scene may receive pointer input: it is running and no
@@ -1574,15 +1675,18 @@
     _beginDrag() {
       for (let i = this._dragTargets.length - 1; i >= 0; i -= 1) {
         const object = this._dragTargets[i];
-        const screen = typeof object.isScreenSpace === 'function' && object.isScreenSpace();
-        const x = screen ? this.pointer.x : this.pointer.worldX;
-        const y = screen ? this.pointer.y : this.pointer.worldY;
+        const screen =
+          typeof object.inScreenSpace === 'function'
+            ? object.inScreenSpace()
+            : typeof object.isScreenSpace === 'function' && object.isScreenSpace();
+        const point = this._pointForObject(object);
+        const x = point.x;
+        const y = point.y;
         if (this._hitTest(object, x, y)) {
           const opts = object._dragOptions || {};
           const space = object.parent ? object.parent.toLocal(x, y) : { x, y };
           this._dragging = {
             object,
-            screen,
             offsetX: space.x - object.x,
             offsetY: space.y - object.y,
             // Locked axes must hold the position from drag start, not the
@@ -1600,10 +1704,11 @@
     _dragMove() {
       const drag = this._dragging;
       const opts = drag.options;
-      const px = drag.screen ? this.pointer.x : this.pointer.worldX;
-      const py = drag.screen ? this.pointer.y : this.pointer.worldY;
       const object = drag.object;
-      const space = object.parent ? object.parent.toLocal(px, py) : { x: px, y: py };
+      const point = this._pointForObject(object);
+      const space = object.parent
+        ? object.parent.toLocal(point.x, point.y)
+        : point;
       const x = space.x - drag.offsetX;
       const y = space.y - drag.offsetY;
       if (object.body) {
@@ -2410,23 +2515,70 @@
       );
     }
 
+    /** Return first swept-AABB contact during the previous integration substep. */
+    _sweptAABB(a, b) {
+      const ax = Number.isFinite(a._stepStartX) ? a._stepStartX : a.x;
+      const ay = Number.isFinite(a._stepStartY) ? a._stepStartY : a.y;
+      const bx = Number.isFinite(b._stepStartX) ? b._stepStartX : b.x;
+      const by = Number.isFinite(b._stepStartY) ? b._stepStartY : b.y;
+      const dx = (a.x - ax) - (b.x - bx);
+      const dy = (a.y - ay) - (b.y - by);
+      let xEntry;
+      let xExit;
+      let yEntry;
+      let yExit;
+
+      if (dx > 0) {
+        xEntry = (bx - (ax + a.width)) / dx;
+        xExit = (bx + b.width - ax) / dx;
+      } else if (dx < 0) {
+        xEntry = (bx + b.width - ax) / dx;
+        xExit = (bx - (ax + a.width)) / dx;
+      } else {
+        if (ax + a.width <= bx || ax >= bx + b.width) return null;
+        xEntry = -Infinity;
+        xExit = Infinity;
+      }
+
+      if (dy > 0) {
+        yEntry = (by - (ay + a.height)) / dy;
+        yExit = (by + b.height - ay) / dy;
+      } else if (dy < 0) {
+        yEntry = (by + b.height - ay) / dy;
+        yExit = (by - (ay + a.height)) / dy;
+      } else {
+        if (ay + a.height <= by || ay >= by + b.height) return null;
+        yEntry = -Infinity;
+        yExit = Infinity;
+      }
+
+      const entry = Math.max(xEntry, yEntry);
+      const exit = Math.min(xExit, yExit);
+      if (entry > exit || entry < 0 || entry > 1) return null;
+      return { time: entry, axis: xEntry > yEntry ? 'x' : 'y' };
+    }
+
     /** Cast a ray and return the nearest hit, or null. */
     raycast(x1, y1, x2, y2, options) {
+      return this.raycastAll(x1, y1, x2, y2, options)[0] || null;
+    }
+    /** Cast a ray and return every hit sorted from nearest to farthest. */
+    raycastAll(x1, y1, x2, y2, options) {
       const opts = options || {};
       const dx = x2 - x1;
       const dy = y2 - y1;
       const length = Math.hypot(dx, dy);
-      if (length === 0) return null;
+      if (length === 0) return [];
       const dirX = dx / length;
       const dirY = dy / length;
       const targets = opts.targets ? this._bodiesOf(opts.targets) : this.bodies;
-      let best = null;
+      const hits = [];
       targets.forEach((body) => {
         if (!body.enabled || (body.isSensor && !opts.includeSensors)) return;
         const rect = { x: body.x, y: body.y, width: body.width, height: body.height };
         const hit = this._rayVsRect(x1, y1, dirX, dirY, length, rect);
-        if (hit && (!best || hit.distance < best.distance)) {
-          best = {
+        if (hit) {
+          hits.push({
             body,
             object: body.object,
             x: x1 + dirX * hit.distance,
@@ -2434,10 +2586,10 @@
             distance: hit.distance,
             normalX: hit.normalX,
             normalY: hit.normalY
-          };
+          });
         }
       });
-      return best;
+      return hits.sort((a, b) => a.distance - b.distance);
     }
     _rayVsRect(ox, oy, dx, dy, maxDistance, rect) {
       let tmin = 0;
@@ -2488,10 +2640,34 @@
         );
       });
     }
+    overlapRect(x, y, width, height) {
+      return this.queryRect(x, y, width, height).length > 0;
+    }
     queryPoint(x, y) {
       return this.bodies.filter(
         (body) => x >= body.x && x <= body.x + body.width && y >= body.y && y <= body.y + body.height
       );
+    }
+    overlapPoint(x, y) {
+      return this.queryPoint(x, y).length > 0;
+    }
+    /** Bodies whose AABB intersects a circle. Optional targets may be bodies, objects, groups or arrays. */
+    queryCircle(x, y, radius, options) {
+      const r = Number(radius);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r) || r < 0) return [];
+      const opts = options || {};
+      const targets = opts.targets ? this._bodiesOf(opts.targets) : this.bodies;
+      const radiusSq = r * r;
+      return targets.filter((body) => {
+        if (!body || body.enabled === false || body.active === false || (body.object && body.object.active === false)) return false;
+        const nearestX = Math.max(body.x, Math.min(x, body.x + body.width));
+        const nearestY = Math.max(body.y, Math.min(y, body.y + body.height));
+        return MathUtils.distanceSq(x, y, nearestX, nearestY) <= radiusSq;
+      });
+    }
+    /** True when at least one active body intersects the circle. */
+    overlapCircle(x, y, radius, options) {
+      return this.queryCircle(x, y, radius, options).length > 0;
     }
 
     _notify(a, b, callback) {
@@ -2603,21 +2779,36 @@
       this._cacheStore.clear();
       this._cache = this._cacheStore;
       try {
-        if (!this.enabled || this.bodies.length === 0) {
+        if (!this.enabled) {
+          this.accumulator = 0;
+          this.stats.steps = 0;
+          this.stats.time = 0;
+          return;
+        }
+        const start = performance.now();
+        if (this.bodies.length === 0) {
           this._processColliders();
+          this.stats.steps = 0;
+          this.stats.time = performance.now() - start;
           return;
         }
         const dt = (delta || 0) * this.timeScale;
         this.accumulator += dt;
         let steps = 0;
-        const start = performance.now();
         while (this.accumulator >= this.fixedStep && steps < this.maxSubSteps) {
           this._integrate(this.fixedStep);
+          this._processColliders();
           this.accumulator -= this.fixedStep;
           steps += 1;
         }
+        if (steps === 0) {
+          this.bodies.forEach((body) => {
+            body._stepStartX = body.x;
+            body._stepStartY = body.y;
+          });
+          this._processColliders();
+        }
         if (this.accumulator > this.fixedStep * this.maxSubSteps) this.accumulator = 0;
-        this._processColliders();
         this.stats.steps = steps;
         this.stats.time = performance.now() - start;
       } finally {
@@ -2644,6 +2835,8 @@
 
     _integrate(dt) {
       this.bodies.forEach((body) => {
+        body._stepStartX = body.x;
+        body._stepStartY = body.y;
         body.blocked.up = false;
         body.blocked.down = false;
         body.blocked.left = false;
@@ -2729,9 +2922,25 @@
             if (!bodyB.enabled || !bodyB.active || bodyB.object.active === false) return;
             if (!this._bodyActive(bodyB)) return;
             if (!this._allowsPair(bodyA, bodyB)) return;
-            if (!this._intersects(bodyA, bodyB)) return;
+            const intersects = this._intersects(bodyA, bodyB);
+            const swept = intersects ? null : this._sweptAABB(bodyA, bodyB);
+            if (!intersects && !swept) return;
             this.stats.pairs += 1;
-            if (!collider.overlapOnly && !bodyA.isSensor && !bodyB.isSensor) {
+            const solid = !collider.overlapOnly && !bodyA.isSensor && !bodyB.isSensor;
+            if (solid) {
+              if (swept) {
+                const time = swept.time + 0.001;
+                const startAX = Number.isFinite(bodyA._stepStartX) ? bodyA._stepStartX : bodyA.x;
+                const startAY = Number.isFinite(bodyA._stepStartY) ? bodyA._stepStartY : bodyA.y;
+                const startBX = Number.isFinite(bodyB._stepStartX) ? bodyB._stepStartX : bodyB.x;
+                const startBY = Number.isFinite(bodyB._stepStartY) ? bodyB._stepStartY : bodyB.y;
+                const targetAX = startAX + (bodyA.x - startAX) * time;
+                const targetAY = startAY + (bodyA.y - startAY) * time;
+                const targetBX = startBX + (bodyB.x - startBX) * time;
+                const targetBY = startBY + (bodyB.y - startBY) * time;
+                bodyA._moveBy(targetAX - bodyA.x, targetAY - bodyA.y);
+                bodyB._moveBy(targetBX - bodyB.x, targetBY - bodyB.y);
+              }
               this._separate(bodyA, bodyB);
             }
             this._notify(bodyA, bodyB, collider.callback);
@@ -2750,13 +2959,32 @@
       const rect = body
         ? { x: body.x, y: body.y, width: body.width, height: body.height }
         : { x: object.x, y: object.y, width: object.width, height: object.height };
-      const tiles = tilemap.getSolidTilesInRect(rect.x, rect.y, rect.width, rect.height);
+      const startX = body && Number.isFinite(body._stepStartX) ? body._stepStartX : rect.x;
+      const startY = body && Number.isFinite(body._stepStartY) ? body._stepStartY : rect.y;
+      const left = Math.min(rect.x, startX);
+      const top = Math.min(rect.y, startY);
+      const right = Math.max(rect.x + rect.width, startX + rect.width);
+      const bottom = Math.max(rect.y + rect.height, startY + rect.height);
+      const tiles = tilemap.getSolidTilesInRect(left, top, right - left, bottom - top);
       let hits = 0;
       tiles.forEach((tile) => {
-        const overlapX =
+        let overlapX =
           Math.min(rect.x + rect.width, tile.x + tile.width) - Math.max(rect.x, tile.x);
-        const overlapY =
+        let overlapY =
           Math.min(rect.y + rect.height, tile.y + tile.height) - Math.max(rect.y, tile.y);
+        if ((overlapX <= 0 || overlapY <= 0) && body) {
+          const swept = this._sweptAABB(body, tile);
+          if (!swept) return;
+          const time = swept.time + 0.001;
+          const targetX = body._stepStartX + (body.x - body._stepStartX) * time;
+          const targetY = body._stepStartY + (body.y - body._stepStartY) * time;
+          object.x += targetX - body.x;
+          object.y += targetY - body.y;
+          rect.x = body.x;
+          rect.y = body.y;
+          overlapX = Math.min(rect.x + rect.width, tile.x + tile.width) - Math.max(rect.x, tile.x);
+          overlapY = Math.min(rect.y + rect.height, tile.y + tile.height) - Math.max(rect.y, tile.y);
+        }
         if (overlapX <= 0 || overlapY <= 0) return;
         hits += 1;
         const useX = overlapX < overlapY;
@@ -3148,19 +3376,19 @@
     /** Render with transform, alpha and blend mode applied. */
     render(ctx) {
       if (!this.visible || this.destroyed || this.alpha <= 0) return;
-      ctx.save();
-      ctx.globalAlpha *= this.alpha;
-      if (this.blendMode && this.blendMode !== 'source-over') {
-        ctx.globalCompositeOperation = this.blendMode;
-      }
-      ctx.translate(this.x, this.y);
-      if (this.angle) ctx.rotate(MathUtils.degToRad(this.angle));
-      if (this.scaleX !== 1 || this.scaleY !== 1) ctx.scale(this.scaleX, this.scaleY);
-      const offsetX = -this.originX * this.width;
-      const offsetY = -this.originY * this.height;
-      if (offsetX || offsetY) ctx.translate(offsetX, offsetY);
-      this.draw(ctx);
-      ctx.restore();
+      withCanvasState(ctx, () => {
+        ctx.globalAlpha *= this.alpha;
+        if (this.blendMode && this.blendMode !== 'source-over') {
+          ctx.globalCompositeOperation = this.blendMode;
+        }
+        ctx.translate(this.x, this.y);
+        if (this.angle) ctx.rotate(MathUtils.degToRad(this.angle));
+        if (this.scaleX !== 1 || this.scaleY !== 1) ctx.scale(this.scaleX, this.scaleY);
+        const offsetX = -this.originX * this.width;
+        const offsetY = -this.originY * this.height;
+        if (offsetX || offsetY) ctx.translate(offsetX, offsetY);
+        this.draw(ctx);
+      });
     }
 
     destroy(fromScene) {
@@ -3363,12 +3591,12 @@
       const sw = frameData ? frameData.width : image.width;
       const sh = frameData ? frameData.height : image.height;
       const tinted = this.tint ? this._tintedSource(image, sx, sy, sw, sh) : null;
-      ctx.save();
-      ctx.translate(this.flipX ? this.width : 0, this.flipY ? this.height : 0);
-      ctx.scale(this.flipX ? -1 : 1, this.flipY ? -1 : 1);
-      if (tinted) ctx.drawImage(tinted, 0, 0, this.width, this.height);
-      else ctx.drawImage(image, sx, sy, sw, sh, 0, 0, this.width, this.height);
-      ctx.restore();
+      withCanvasState(ctx, () => {
+        ctx.translate(this.flipX ? this.width : 0, this.flipY ? this.height : 0);
+        ctx.scale(this.flipX ? -1 : 1, this.flipY ? -1 : 1);
+        if (tinted) ctx.drawImage(tinted, 0, 0, this.width, this.height);
+        else ctx.drawImage(image, sx, sy, sw, sh, 0, 0, this.width, this.height);
+      });
     }
 
     destroy(fromScene) {
@@ -3651,8 +3879,8 @@
         return this;
       }
       const ctx = game.ctx;
-      ctx.save();
-      ctx.font = this._fontString();
+      withCanvasState(ctx, () => {
+        ctx.font = this._fontString();
       const padding = this.style.padding;
       const maxWidth =
         this.style.fixedWidth > 0 ? this.style.fixedWidth - padding * 2 : 0;
@@ -3685,7 +3913,7 @@
       const lineHeight = this.style.fontSize + this.style.lineSpacing;
       this.width = maxWidth > 0 ? maxWidth + padding * 2 : maxLineWidth + padding * 2;
       this.height = lines.length * lineHeight - this.style.lineSpacing + padding * 2;
-      ctx.restore();
+      });
       this._dirty = false;
       return this;
     }
@@ -3830,29 +4058,29 @@
         this._patternImage = image;
       }
       if (!this._pattern) return;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, this.width, this.height);
-      ctx.clip();
-      const sw = image.width * this.tileScaleX;
-      const sh = image.height * this.tileScaleY;
-      if (ctx.setTransform && this._pattern.setTransform && typeof DOMMatrix !== 'undefined') {
-        const matrix = new DOMMatrix();
-        matrix.a = this.tileScaleX;
-        matrix.d = this.tileScaleY;
-        matrix.e = -this.tilePositionX;
-        matrix.f = -this.tilePositionY;
-        this._pattern.setTransform(matrix);
-        ctx.fillStyle = this._pattern;
-        ctx.fillRect(0, 0, this.width, this.height);
-      } else {
-        const offsetX = -(this.tilePositionX % (sw || 1));
-        const offsetY = -(this.tilePositionY % (sh || 1));
-        ctx.translate(offsetX, offsetY);
-        ctx.fillStyle = this._pattern;
-        ctx.fillRect(0, 0, this.width + sw, this.height + sh);
-      }
-      ctx.restore();
+      withCanvasState(ctx, () => {
+        ctx.beginPath();
+        ctx.rect(0, 0, this.width, this.height);
+        ctx.clip();
+        const sw = image.width * this.tileScaleX;
+        const sh = image.height * this.tileScaleY;
+        if (ctx.setTransform && this._pattern.setTransform && typeof DOMMatrix !== 'undefined') {
+          const matrix = new DOMMatrix();
+          matrix.a = this.tileScaleX;
+          matrix.d = this.tileScaleY;
+          matrix.e = -this.tilePositionX;
+          matrix.f = -this.tilePositionY;
+          this._pattern.setTransform(matrix);
+          ctx.fillStyle = this._pattern;
+          ctx.fillRect(0, 0, this.width, this.height);
+        } else {
+          const offsetX = -(this.tilePositionX % (sw || 1));
+          const offsetY = -(this.tilePositionY % (sh || 1));
+          ctx.translate(offsetX, offsetY);
+          ctx.fillStyle = this._pattern;
+          ctx.fillRect(0, 0, this.width + sw, this.height + sh);
+        }
+      });
     }
   }
 
@@ -5274,32 +5502,32 @@
         const sizeBase = p.size === undefined ? this.config.size : p.size;
         const baseColor = (this.config.colors ? sampleColors(this.config.colors, t) : null) || flatColor;
         const drawAlpha = MathUtils.clamp01(baseColor.a * alpha);
-        ctx.save();
-        ctx.globalAlpha = drawAlpha;
-        ctx.translate(p.x - this.x, p.y - this.y);
-        if (this.config.rotate) ctx.rotate(p.rotation);
-        if (texture) {
-          const size = sizeBase * scale;
-          ctx.drawImage(texture, -size / 2, -size / 2, size, size);
-        } else {
-          ctx.fillStyle =
-            'rgb(' +
-            Math.round(baseColor.r) +
-            ',' +
-            Math.round(baseColor.g) +
-            ',' +
-            Math.round(baseColor.b) +
-            ')';
-          if (this.config.shape === 'square') {
+        withCanvasState(ctx, () => {
+          ctx.globalAlpha = drawAlpha;
+          ctx.translate(p.x - this.x, p.y - this.y);
+          if (this.config.rotate) ctx.rotate(p.rotation);
+          if (texture) {
             const size = sizeBase * scale;
-            ctx.fillRect(-size / 2, -size / 2, size, size);
+            ctx.drawImage(texture, -size / 2, -size / 2, size, size);
           } else {
-            ctx.beginPath();
-            ctx.arc(0, 0, Math.max(0.5, (sizeBase * scale) / 2), 0, Math.PI * 2);
-            ctx.fill();
+            ctx.fillStyle =
+              'rgb(' +
+              Math.round(baseColor.r) +
+              ',' +
+              Math.round(baseColor.g) +
+              ',' +
+              Math.round(baseColor.b) +
+              ')';
+            if (this.config.shape === 'square') {
+              const size = sizeBase * scale;
+              ctx.fillRect(-size / 2, -size / 2, size, size);
+            } else {
+              ctx.beginPath();
+              ctx.arc(0, 0, Math.max(0.5, (sizeBase * scale) / 2), 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
-        }
-        ctx.restore();
+        });
       });
     }
     destroy(fromScene) {
@@ -5621,8 +5849,8 @@
     }
     screenToWorld(x, y) {
       return {
-        x: x / this.zoom + this.x,
-        y: y / this.zoom + this.y
+        x: (x - this.shakeOffset.x) / this.zoom + this.x,
+        y: (y - this.shakeOffset.y) / this.zoom + this.y
       };
     }
     worldToScreen(x, y) {
@@ -5633,18 +5861,18 @@
     }
     _drawOverlays(ctx) {
       if (this.fadeAlpha > 0) {
-        ctx.save();
-        ctx.globalAlpha = MathUtils.clamp01(this.fadeAlpha);
-        ctx.fillStyle = this.fadeColor;
-        ctx.fillRect(0, 0, this.width, this.height);
-        ctx.restore();
+        withCanvasState(ctx, () => {
+          ctx.globalAlpha = MathUtils.clamp01(this.fadeAlpha);
+          ctx.fillStyle = this.fadeColor;
+          ctx.fillRect(0, 0, this.width, this.height);
+        });
       }
       if (this.flashAlpha > 0) {
-        ctx.save();
-        ctx.globalAlpha = MathUtils.clamp01(this.flashAlpha);
-        ctx.fillStyle = this.flashColor;
-        ctx.fillRect(0, 0, this.width, this.height);
-        ctx.restore();
+        withCanvasState(ctx, () => {
+          ctx.globalAlpha = MathUtils.clamp01(this.flashAlpha);
+          ctx.fillStyle = this.flashColor;
+          ctx.fillRect(0, 0, this.width, this.height);
+        });
       }
     }
   }
@@ -5809,8 +6037,8 @@
       const view = this.scene && this.scene.camera ? this.scene.camera.worldView : null;
       this.layers.forEach((layer) => {
         if (!layer.visible || !layer.data) return;
-        ctx.save();
-        ctx.globalAlpha *= layer.opacity;
+        withCanvasState(ctx, () => {
+          ctx.globalAlpha *= layer.opacity;
         let startX = 0;
         let startY = 0;
         let endX = this.mapWidth - 1;
@@ -5862,7 +6090,7 @@
             }
           }
         }
-        ctx.restore();
+        });
       });
     }
   }
@@ -6716,15 +6944,14 @@
     }
 
     _simulate(delta) {
-      if (!(document.hidden && this.pauseOnHidden)) {
-        // Collect first: a scene that stops itself in update() must not get
-        // a physics step, and a scene launched now starts on the next frame.
-        const running = this.getActiveScenes().filter((scene) => scene.status === 'running');
-        running.forEach((scene) => scene._update(delta));
-        // A scene that stopped or paused itself in update() keeps its bodies frozen.
-        const alive = running.filter((scene) => scene.status === 'running');
-        if (alive.length) this.physics.step(delta, alive);
-      }
+      if (document.hidden && this.pauseOnHidden) return this;
+      // Collect first: a scene that stops itself in update() must not get
+      // a physics step, and a scene launched now starts on the next frame.
+      const running = this.getActiveScenes().filter((scene) => scene.status === 'running');
+      running.forEach((scene) => scene._update(delta));
+      // A scene that stopped or paused itself in update() keeps its bodies frozen.
+      const alive = running.filter((scene) => scene.status === 'running');
+      if (alive.length) this.physics.step(delta, alive);
       this.tweens.update(delta);
       this.time.update(delta);
       this.events.emit('preupdate', delta);
@@ -6774,11 +7001,11 @@
         this._drawLoading(ctx);
       }
       if (this.transition.alpha > 0) {
-        ctx.save();
-        ctx.globalAlpha = MathUtils.clamp01(this.transition.alpha);
-        ctx.fillStyle = this.transition.color;
-        ctx.fillRect(0, 0, this.width, this.height);
-        ctx.restore();
+        withCanvasState(ctx, () => {
+          ctx.globalAlpha = MathUtils.clamp01(this.transition.alpha);
+          ctx.fillStyle = this.transition.color;
+          ctx.fillRect(0, 0, this.width, this.height);
+        });
       }
       if (this.debug.enabled) this._drawDebug(ctx);
     }
@@ -6787,29 +7014,29 @@
       const width = Math.min(440, this.width - 80);
       const x = (this.width - width) / 2;
       const y = this.height / 2;
-      ctx.save();
-      ctx.fillStyle = 'rgba(17,17,27,0.7)';
-      ctx.fillRect(0, 0, this.width, this.height);
-      ctx.fillStyle = this.loadingStyle.trackColor;
-      ctx.fillRect(x, y, width, 10);
-      ctx.fillStyle = this.loadingStyle.barColor;
-      ctx.fillRect(x, y, width * MathUtils.clamp01(this.load.progress), 10);
-      ctx.fillStyle = this.loadingStyle.textColor;
-      ctx.font = '16px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(
-        this.loadingStyle.text + ' ' + Math.round(this.load.progress * 100) + '%',
-        this.width / 2,
-        y - 12
-      );
-      ctx.restore();
+      withCanvasState(ctx, () => {
+        ctx.fillStyle = 'rgba(17,17,27,0.7)';
+        ctx.fillRect(0, 0, this.width, this.height);
+        ctx.fillStyle = this.loadingStyle.trackColor;
+        ctx.fillRect(x, y, width, 10);
+        ctx.fillStyle = this.loadingStyle.barColor;
+        ctx.fillRect(x, y, width * MathUtils.clamp01(this.load.progress), 10);
+        ctx.fillStyle = this.loadingStyle.textColor;
+        ctx.font = '16px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(
+          this.loadingStyle.text + ' ' + Math.round(this.load.progress * 100) + '%',
+          this.width / 2,
+          y - 12
+        );
+      });
     }
 
     _drawDebug(ctx) {
       const camera = this.currentScene ? this.currentScene.camera : null;
-      ctx.save();
-      ctx.font = '12px monospace';
+      withCanvasState(ctx, () => {
+        ctx.font = '12px monospace';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       if (this.debug.showFps) {
@@ -6849,7 +7076,7 @@
         ctx.arc(pointer.x, pointer.y, 4, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.restore();
+      });
     }
 
     /**
@@ -6892,8 +7119,8 @@
       const width = Math.min(640, this.width - padding * 2);
       const x = (this.width - width) / 2;
       const top = this.height / 2 - 92;
-      ctx.save();
-      ctx.fillStyle = 'rgba(17,17,27,0.88)';
+      withCanvasState(ctx, () => {
+        ctx.fillStyle = 'rgba(17,17,27,0.88)';
       ctx.fillRect(0, 0, this.width, this.height);
       ctx.fillStyle = 'rgba(49,50,68,0.96)';
       ctx.fillRect(x, top, width, 184);
@@ -6919,7 +7146,7 @@
       ctx.fillStyle = '#6c7086';
       ctx.font = '12px monospace';
       ctx.fillText('game.clearError() dismisses this overlay', x + padding, top + 158);
-      ctx.restore();
+      });
       return this;
     }
 
@@ -7036,6 +7263,13 @@
         fields: ['name', 'version', 'engine', 'description', 'author', 'license', 'homepage', 'entry', 'keywords'],
         api: 'Chroms.loadConfig(url), Chroms.validateConfig(data), new Chroms.Game({ project }) -> game.project',
         engineRange: 'engine accepts 1.2.3, ^1.2, ~1.2.3, >=1.2.0, 1.x or *'
+      },
+      projectManager: {
+        command: 'chroms',
+        node: '>=18',
+        guide: 'docs/en/project-manager.md',
+        commands: ['status', 'versions', 'use <version>'],
+        lockFile: 'chroms.lock.json'
       },
       runtime: 'browser',
       renderer: 'Canvas 2D',

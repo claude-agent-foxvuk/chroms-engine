@@ -841,32 +841,32 @@
         const sizeBase = p.size === undefined ? this.config.size : p.size;
         const baseColor = (this.config.colors ? sampleColors(this.config.colors, t) : null) || flatColor;
         const drawAlpha = MathUtils.clamp01(baseColor.a * alpha);
-        ctx.save();
-        ctx.globalAlpha = drawAlpha;
-        ctx.translate(p.x - this.x, p.y - this.y);
-        if (this.config.rotate) ctx.rotate(p.rotation);
-        if (texture) {
-          const size = sizeBase * scale;
-          ctx.drawImage(texture, -size / 2, -size / 2, size, size);
-        } else {
-          ctx.fillStyle =
-            'rgb(' +
-            Math.round(baseColor.r) +
-            ',' +
-            Math.round(baseColor.g) +
-            ',' +
-            Math.round(baseColor.b) +
-            ')';
-          if (this.config.shape === 'square') {
+        withCanvasState(ctx, () => {
+          ctx.globalAlpha = drawAlpha;
+          ctx.translate(p.x - this.x, p.y - this.y);
+          if (this.config.rotate) ctx.rotate(p.rotation);
+          if (texture) {
             const size = sizeBase * scale;
-            ctx.fillRect(-size / 2, -size / 2, size, size);
+            ctx.drawImage(texture, -size / 2, -size / 2, size, size);
           } else {
-            ctx.beginPath();
-            ctx.arc(0, 0, Math.max(0.5, (sizeBase * scale) / 2), 0, Math.PI * 2);
-            ctx.fill();
+            ctx.fillStyle =
+              'rgb(' +
+              Math.round(baseColor.r) +
+              ',' +
+              Math.round(baseColor.g) +
+              ',' +
+              Math.round(baseColor.b) +
+              ')';
+            if (this.config.shape === 'square') {
+              const size = sizeBase * scale;
+              ctx.fillRect(-size / 2, -size / 2, size, size);
+            } else {
+              ctx.beginPath();
+              ctx.arc(0, 0, Math.max(0.5, (sizeBase * scale) / 2), 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
-        }
-        ctx.restore();
+        });
       });
     }
     destroy(fromScene) {

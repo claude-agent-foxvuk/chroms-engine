@@ -310,8 +310,8 @@
     }
     screenToWorld(x, y) {
       return {
-        x: x / this.zoom + this.x,
-        y: y / this.zoom + this.y
+        x: (x - this.shakeOffset.x) / this.zoom + this.x,
+        y: (y - this.shakeOffset.y) / this.zoom + this.y
       };
     }
     worldToScreen(x, y) {
@@ -322,18 +322,18 @@
     }
     _drawOverlays(ctx) {
       if (this.fadeAlpha > 0) {
-        ctx.save();
-        ctx.globalAlpha = MathUtils.clamp01(this.fadeAlpha);
-        ctx.fillStyle = this.fadeColor;
-        ctx.fillRect(0, 0, this.width, this.height);
-        ctx.restore();
+        withCanvasState(ctx, () => {
+          ctx.globalAlpha = MathUtils.clamp01(this.fadeAlpha);
+          ctx.fillStyle = this.fadeColor;
+          ctx.fillRect(0, 0, this.width, this.height);
+        });
       }
       if (this.flashAlpha > 0) {
-        ctx.save();
-        ctx.globalAlpha = MathUtils.clamp01(this.flashAlpha);
-        ctx.fillStyle = this.flashColor;
-        ctx.fillRect(0, 0, this.width, this.height);
-        ctx.restore();
+        withCanvasState(ctx, () => {
+          ctx.globalAlpha = MathUtils.clamp01(this.flashAlpha);
+          ctx.fillStyle = this.flashColor;
+          ctx.fillRect(0, 0, this.width, this.height);
+        });
       }
     }
   }
@@ -498,8 +498,8 @@
       const view = this.scene && this.scene.camera ? this.scene.camera.worldView : null;
       this.layers.forEach((layer) => {
         if (!layer.visible || !layer.data) return;
-        ctx.save();
-        ctx.globalAlpha *= layer.opacity;
+        withCanvasState(ctx, () => {
+          ctx.globalAlpha *= layer.opacity;
         let startX = 0;
         let startY = 0;
         let endX = this.mapWidth - 1;
@@ -551,7 +551,7 @@
             }
           }
         }
-        ctx.restore();
+        });
       });
     }
   }

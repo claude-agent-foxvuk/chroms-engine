@@ -1,6 +1,6 @@
 {
   "name": "Chroms",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "runtime": "browser",
   "inspiration": "API inspired by Phaser 3 (scenes, add factory, groups, tweens, timers, camera); independent Canvas 2D implementation",
   "global": "window.Chroms",
@@ -21,6 +21,11 @@
     "timers": "milliseconds",
     "cameraEffects": "milliseconds"
   },
+  "mathHelpers": {
+    "namespace": "Chroms.Math",
+    "methods": ["moveTowards(current, target, maxDelta)", "normalizeAngle(radians)", "lerpAngle(from, to, t)", "pingPong(value, length)", "roundTo(value, decimals?)"],
+    "notes": ["Angles are radians", "lerpAngle follows the shortest arc and normalizes its result to [0, 2π)", "pingPong returns 0 when length is not positive"]
+  },
   "conventions": [
     "Classic script; no imports in browser code",
     "Scene subclasses implement preload/create/update",
@@ -34,7 +39,7 @@
     "file": "chroms.config.json",
     "required": ["name", "engine"],
     "fields": ["configVersion", "name", "version", "engine", "description", "author", "license", "homepage", "entry", "keywords"],
-    "engineRange": "1.2.3 | ^1.2 | ~1.2.3 | >=1.2.0 | 1.x | *",
+    "engineRange": "1.2.3 | 1.2.x | ^1.2 | ~1.2.3 | >=1.2.0 | 1.x | *",
     "api": {
       "load": "Chroms.loadConfig(url?) -> Promise<normalized config>",
       "validate": "Chroms.validateConfig(data) -> { ok, errors, warnings, config }",
@@ -47,6 +52,19 @@
       "satisfies": "Chroms.satisfies(version, range) -> boolean",
       "compatible": "Chroms.isCompatible(range) -> boolean"
     }
+  },
+  "projectManager": {
+    "command": "chroms",
+    "node": ">=18",
+    "projectManifest": "chroms.config.json",
+    "lockFile": "chroms.lock.json",
+    "bundle": "chroms.js",
+    "commands": {
+      "status": "chroms status [--project PATH]",
+      "versions": "chroms versions [--project PATH] [--repo OWNER/REPO]",
+      "use": "chroms use VERSION [--project PATH] [--repo OWNER/REPO] [--force]"
+    },
+    "integrity": "SHA-256 recorded in the lock file; previous project bundle backed up in the user cache"
   },
   "gameConfig": {
     "width": 800,
@@ -275,7 +293,7 @@
     },
     "PhysicsWorld": {
       "properties": ["gravity (Vec2)", "bounds", "bodies", "colliders", "enabled", "fixedStep", "maxSubSteps", "timeScale", "stats", "events"],
-      "methods": ["setGravity(x, y)", "setBounds(x, y, w, h)", "clearBounds()", "clear()", "add(objectOrBody, config?)", "remove(objectOrBody)", "removeScene(scene)", "addCollider(a, b, callback?, { overlapOnly }?)", "collide(a, b, callback?)", "overlapPair(a, b, callback?)", "removeCollider(handleOrCollider)", "collideNow(a, b, callback?)", "overlap(a, b)", "raycast(x1, y1, x2, y2, { targets, includeSensors }?)", "queryRect(x, y, w, h)", "queryPoint(x, y)",         "collideTilemap(object, tilemap, callback?)", "addTilemapCollider(object, tilemap, callback?)",
+      "methods": ["setGravity(x, y)", "setBounds(x, y, w, h)", "clearBounds()", "clear()", "add(objectOrBody, config?)", "remove(objectOrBody)", "removeScene(scene)", "addCollider(a, b, callback?, { overlapOnly }?)", "collide(a, b, callback?)", "overlapPair(a, b, callback?)", "removeCollider(handleOrCollider)", "collideNow(a, b, callback?)", "overlap(a, b)", "raycast(x1, y1, x2, y2, { targets, includeSensors }?)", "raycastAll(x1, y1, x2, y2, { targets, includeSensors }?)", "queryRect(x, y, w, h)", "overlapRect(x, y, w, h)", "queryPoint(x, y)", "overlapPoint(x, y)", "queryCircle(x, y, radius, options?)", "overlapCircle(x, y, radius, options?)",         "collideTilemap(object, tilemap, callback?)", "addTilemapCollider(object, tilemap, callback?)",
         "setCollisionMatrix({ group: [groups] } | null)", "moveTo(object, x, y, speed?)", "step(dt, activeScenes?)"],
       "events": ["collision", "world-bounds"]
     },
@@ -289,7 +307,7 @@
       "pointer": ["x", "y", "worldX", "worldY", "isDown", "justDown", "justUp", "downTime", "button"]
     },
     "AssetLoader": {
-      "properties": ["queue", "images", "audios", "json", "texts", "spritesheets", "atlases", "errors", "loaded", "total", "progress", "isLoading"],
+      "properties": ["queue", "images", "audios", "texts", "spritesheets", "atlases", "errors", "loaded", "total", "progress", "isLoading"],
       "methods": ["image(key, url)", "audio(key, url)", "json(key, url)", "text(key, url)", "spritesheet(key, url, fw, fh, { margin, spacing }?)", "atlas(key, imageUrl, dataOrUrl)", "getImage(key)", "getAudio(key)", "getJSON(key, fallback?)", "getText(key, fallback?)", "get(key)", "getFrame(key, frame)", "has(key)", "reset()", "start(onProgress?, onComplete?)"]
     },
     "SoundManager": {

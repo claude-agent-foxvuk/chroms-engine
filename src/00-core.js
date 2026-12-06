@@ -1,5 +1,5 @@
 /**
- * Chroms Engine v1.2.3
+ * Chroms Engine v1.3.0
  * A modular 2D game engine for the browser, designed for humans and AI agents.
  * The API is inspired by Phaser 3: Scene subclasses, an `add` factory, groups,
  * tweens, timers and a camera, reimplemented for Canvas 2D with no dependencies.
@@ -10,7 +10,7 @@
 (function (global) {
   'use strict';
 
-  const VERSION = '1.2.3';
+  const VERSION = '1.3.0';
   let _uid = 0;
 
   function uid(prefix) {
@@ -22,25 +22,45 @@
     return !!value && typeof value === 'object' && !Array.isArray(value);
   }
 
+  function setOwnValue(target, key, value) {
+    Object.defineProperty(target, key, {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value
+    });
+  }
+
   function clone(value) {
     if (Array.isArray(value)) return value.map(clone);
     if (!isObject(value)) return value;
     const out = {};
-    for (const key in value) out[key] = clone(value[key]);
+    Object.keys(value).forEach((key) => setOwnValue(out, key, clone(value[key])));
     return out;
   }
 
   function deepMerge(target, source) {
     if (!isObject(target)) return clone(source);
-    for (const key in source) {
+    if (!isObject(source)) return target;
+    Object.keys(source).forEach((key) => {
       const value = source[key];
-      if (isObject(value) && isObject(target[key])) {
-        target[key] = deepMerge(target[key], value);
+      const current = Object.prototype.hasOwnProperty.call(target, key) ? target[key] : undefined;
+      if (isObject(value) && isObject(current)) {
+        setOwnValue(target, key, deepMerge(current, value));
       } else {
-        target[key] = clone(value);
+        setOwnValue(target, key, clone(value));
       }
-    }
+    });
     return target;
+  }
+
+  function withCanvasState(ctx, callback) {
+    ctx.save();
+    try {
+      return callback();
+    } finally {
+      ctx.restore();
+    }
   }
 
   /**
@@ -67,6 +87,33 @@
     smoothstep(t) {
       t = MathUtils.clamp01(t);
       return t * t * (3 - 2 * t);
+    },
+    /** Move a scalar toward a target by at most maxDelta without overshooting. */
+    moveTowards(current, target, maxDelta) {
+      const delta = target - current;
+      if (Math.abs(delta) <= Math.max(0, maxDelta)) return target;
+      return current + Math.sign(delta) * Math.max(0, maxDelta);
+    },
+    /** Normalize a radian angle to the interval [0, 2π). */
+    normalizeAngle(radians) {
+      return MathUtils.wrap(radians, 0, MathUtils.PI2);
+    },
+    /** Interpolate radian angles along the shortest arc; the result is in [0, 2π). */
+    lerpAngle(from, to, t) {
+      const delta = MathUtils.wrap(to - from + Math.PI, 0, MathUtils.PI2) - Math.PI;
+      return MathUtils.normalizeAngle(from + delta * t);
+    },
+    /** Repeat a value in a triangular wave from 0 to length and back. */
+    pingPong(value, length) {
+      if (!(length > 0)) return 0;
+      const phase = MathUtils.wrap(value, 0, length * 2);
+      return length - Math.abs(phase - length);
+    },
+    /** Round to a number of decimal places (negative places round to tens, hundreds, etc.). */
+    roundTo(value, decimals) {
+      const places = decimals === undefined ? 0 : decimals;
+      const factor = Math.pow(10, places);
+      return Math.round(value * factor) / factor;
     },
     sign(value) {
       return value < 0 ? -1 : value > 0 ? 1 : 0;
@@ -328,6 +375,9 @@
     }
     save(key, value) {
       const raw = JSON.stringify(value);
+      if (raw === undefined) {
+        throw new TypeError('[Chroms] Stored values must be JSON-serializable');
+      }
       if (this.available) {
         try {
           global.localStorage.setItem(this._key(key), raw);

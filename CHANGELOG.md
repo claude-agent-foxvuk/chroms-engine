@@ -2,6 +2,38 @@
 
 All notable changes to Chroms. The project follows semantic versioning.
 
+## [1.3.0] — 2026-12-06
+
+A feature release that adds the official project/version manager CLI and corrects wildcard version-range matching.
+
+### Added — project/version manager
+
+- Added the dependency-free `chroms` CLI for Node.js 18+: `chroms status`, `chroms versions` and `chroms use VERSION`.
+- `status` reports the manifest compatibility range, exact locked engine version, detected bundle version and SHA-256 integrity.
+- `versions` reads tagged releases from the official GitHub repository; `use` fetches a tagged bundle, validates its embedded version and checks it against the project's `engine` range.
+- Added `chroms.lock.json` to pin an exact version and bundle hash. Downloads are cached, old project bundles are backed up in the user cache, and a failed activation restores the previous bundle and lock.
+- Added English and Russian CLI guides. Projects can select an explicit directory with `--project`, another GitHub repository with `--repo`, or opt out of the compatibility-range check with `--force`.
+
+### Added — engine utilities
+
+- Added five math helpers: `Chroms.Math.moveTowards`, `normalizeAngle`, `lerpAngle`, `pingPong` and `roundTo`.
+- Added five physics queries: `raycastAll`, `queryCircle`, `overlapCircle`, `overlapRect` and `overlapPoint`.
+
+### Fixed
+
+- Bare partial ranges such as `1.2` and wildcard ranges such as `1.2.x` / `1.2.*` now match all patch versions in that prefix instead of incorrectly requiring exactly `1.2.0`.
+- Version ranges with a numeric segment after a wildcard (for example `1.*.3`) are rejected as malformed.
+- Hardened config cloning/merging against prototype pollution and made engine-owned Canvas save/restore safe when rendering throws.
+- Fixed pointer coordinate conversion for camera/world/HUD input and drag, pointer-cancel cleanup, and JSON asset loading (including HTTP errors).
+- Validated sprite-sheet frame dimensions, spacing and margins; prevented excessive frame counts.
+- Fixed disabled physics worlds, added swept-AABB handling for fast body and tilemap collisions, and made hidden-tab pause stop simulation updates.
+- The build banner now reads its version from `package.json` and omits timestamps for reproducible builds.
+
+### Tests
+
+- Added CLI smoke tests for release listing, activation, lock integrity, backups, compatibility enforcement, and detection of a modified bundle.
+- Added engine regression coverage for the new math/physics APIs, input transforms, canvas state, asset loading, continuous collision checks and config safety.
+
 ## [1.2.3] — 2026-11-27
 
 A small feature release: project metadata, version helpers and a batch of runtime fixes.

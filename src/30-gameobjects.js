@@ -330,19 +330,19 @@
     /** Render with transform, alpha and blend mode applied. */
     render(ctx) {
       if (!this.visible || this.destroyed || this.alpha <= 0) return;
-      ctx.save();
-      ctx.globalAlpha *= this.alpha;
-      if (this.blendMode && this.blendMode !== 'source-over') {
-        ctx.globalCompositeOperation = this.blendMode;
-      }
-      ctx.translate(this.x, this.y);
-      if (this.angle) ctx.rotate(MathUtils.degToRad(this.angle));
-      if (this.scaleX !== 1 || this.scaleY !== 1) ctx.scale(this.scaleX, this.scaleY);
-      const offsetX = -this.originX * this.width;
-      const offsetY = -this.originY * this.height;
-      if (offsetX || offsetY) ctx.translate(offsetX, offsetY);
-      this.draw(ctx);
-      ctx.restore();
+      withCanvasState(ctx, () => {
+        ctx.globalAlpha *= this.alpha;
+        if (this.blendMode && this.blendMode !== 'source-over') {
+          ctx.globalCompositeOperation = this.blendMode;
+        }
+        ctx.translate(this.x, this.y);
+        if (this.angle) ctx.rotate(MathUtils.degToRad(this.angle));
+        if (this.scaleX !== 1 || this.scaleY !== 1) ctx.scale(this.scaleX, this.scaleY);
+        const offsetX = -this.originX * this.width;
+        const offsetY = -this.originY * this.height;
+        if (offsetX || offsetY) ctx.translate(offsetX, offsetY);
+        this.draw(ctx);
+      });
     }
 
     destroy(fromScene) {
@@ -545,12 +545,12 @@
       const sw = frameData ? frameData.width : image.width;
       const sh = frameData ? frameData.height : image.height;
       const tinted = this.tint ? this._tintedSource(image, sx, sy, sw, sh) : null;
-      ctx.save();
-      ctx.translate(this.flipX ? this.width : 0, this.flipY ? this.height : 0);
-      ctx.scale(this.flipX ? -1 : 1, this.flipY ? -1 : 1);
-      if (tinted) ctx.drawImage(tinted, 0, 0, this.width, this.height);
-      else ctx.drawImage(image, sx, sy, sw, sh, 0, 0, this.width, this.height);
-      ctx.restore();
+      withCanvasState(ctx, () => {
+        ctx.translate(this.flipX ? this.width : 0, this.flipY ? this.height : 0);
+        ctx.scale(this.flipX ? -1 : 1, this.flipY ? -1 : 1);
+        if (tinted) ctx.drawImage(tinted, 0, 0, this.width, this.height);
+        else ctx.drawImage(image, sx, sy, sw, sh, 0, 0, this.width, this.height);
+      });
     }
 
     destroy(fromScene) {
@@ -833,8 +833,8 @@
         return this;
       }
       const ctx = game.ctx;
-      ctx.save();
-      ctx.font = this._fontString();
+      withCanvasState(ctx, () => {
+        ctx.font = this._fontString();
       const padding = this.style.padding;
       const maxWidth =
         this.style.fixedWidth > 0 ? this.style.fixedWidth - padding * 2 : 0;
@@ -867,7 +867,7 @@
       const lineHeight = this.style.fontSize + this.style.lineSpacing;
       this.width = maxWidth > 0 ? maxWidth + padding * 2 : maxLineWidth + padding * 2;
       this.height = lines.length * lineHeight - this.style.lineSpacing + padding * 2;
-      ctx.restore();
+      });
       this._dirty = false;
       return this;
     }
@@ -1012,29 +1012,29 @@
         this._patternImage = image;
       }
       if (!this._pattern) return;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, this.width, this.height);
-      ctx.clip();
-      const sw = image.width * this.tileScaleX;
-      const sh = image.height * this.tileScaleY;
-      if (ctx.setTransform && this._pattern.setTransform && typeof DOMMatrix !== 'undefined') {
-        const matrix = new DOMMatrix();
-        matrix.a = this.tileScaleX;
-        matrix.d = this.tileScaleY;
-        matrix.e = -this.tilePositionX;
-        matrix.f = -this.tilePositionY;
-        this._pattern.setTransform(matrix);
-        ctx.fillStyle = this._pattern;
-        ctx.fillRect(0, 0, this.width, this.height);
-      } else {
-        const offsetX = -(this.tilePositionX % (sw || 1));
-        const offsetY = -(this.tilePositionY % (sh || 1));
-        ctx.translate(offsetX, offsetY);
-        ctx.fillStyle = this._pattern;
-        ctx.fillRect(0, 0, this.width + sw, this.height + sh);
-      }
-      ctx.restore();
+      withCanvasState(ctx, () => {
+        ctx.beginPath();
+        ctx.rect(0, 0, this.width, this.height);
+        ctx.clip();
+        const sw = image.width * this.tileScaleX;
+        const sh = image.height * this.tileScaleY;
+        if (ctx.setTransform && this._pattern.setTransform && typeof DOMMatrix !== 'undefined') {
+          const matrix = new DOMMatrix();
+          matrix.a = this.tileScaleX;
+          matrix.d = this.tileScaleY;
+          matrix.e = -this.tilePositionX;
+          matrix.f = -this.tilePositionY;
+          this._pattern.setTransform(matrix);
+          ctx.fillStyle = this._pattern;
+          ctx.fillRect(0, 0, this.width, this.height);
+        } else {
+          const offsetX = -(this.tilePositionX % (sw || 1));
+          const offsetY = -(this.tilePositionY % (sh || 1));
+          ctx.translate(offsetX, offsetY);
+          ctx.fillStyle = this._pattern;
+          ctx.fillRect(0, 0, this.width + sw, this.height + sh);
+        }
+      });
     }
   }
 

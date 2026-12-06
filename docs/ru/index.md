@@ -1,4 +1,4 @@
-# Chroms Engine v1.2.3 — документация
+# Chroms Engine v1.3.0 — документация
 
 Chroms — 2D-движок для браузера без зависимостей. Рисует через Canvas 2D, поставляется одним файлом `chroms.js`, а игровая логика живёт в подклассах `Chroms.Scene`.
 
@@ -121,6 +121,8 @@ English (primary): [`../en/index.md`](../en/index.md).
 
 **Новое в 1.2.0** — несколько активных сцен (`scene.launch`, `bringToTop`, `isActive`, `game.getActiveScenes`), слои и маски коллизий (`setCollisionGroup`, `setCollidesWith`, `setCollisionMatrix`), UI-виджеты (`add.slider`, `add.progressBar`, `add.toggle`), `add.polygon`, `sprite.setTint`, `object.setInteractive` с событиями указателя, комбинации клавиш, `repeatDelay` и цветовые твины, `storage.export/import`, `musicPause/musicResume`, объектные слои тайлмапов, `physics.moveTo`.
 
+**Новое в 1.3.0** — официальный CLI менеджера проектов и версий (`chroms status`, `chroms versions`, `chroms use VERSION`): lock-файл с точной версией, кэш bundle, проверка SHA-256, резервная копия и откат; пять математических функций (`moveTowards`, `normalizeAngle`, `lerpAngle`, `pingPong`, `roundTo`) и пять физических запросов (`raycastAll`, `queryCircle`, `overlapCircle`, `overlapRect`, `overlapPoint`). Также исправлены преобразование координат указателя/drag, утечки состояния Canvas, небезопасное слияние конфигов, HTTP-ошибки ассетов, некорректные spritesheet, отключённая физика, проскальзывание быстрых тел/тайлмапов и симуляция в скрытой вкладке. См. [руководство CLI](project-manager.md).
+
 **Новое в 1.2.3** — манифест проекта (`chroms.config.json`, `Chroms.loadConfig`, `Chroms.validateConfig`, `game.project`), хелперы диапазонов версий (`Chroms.satisfies`, `Chroms.compareVersions`, `Chroms.isCompatible`) и исправления ниже.
 
 **Исправления в 1.2.2** — ввод учитывает статус сцены и `scene.blockInput`, хит-тесты и перетаскивание следуют трансформациям `Container`, `wake()` возвращает приостановленную сцену, отменённые фейды и паны очищают ссылки, `Tween.stop()` вызывает `onStop`, запуск сцены во время загрузки ставится в очередь, а оверлей ошибки сбрасывает трансформацию холста.
@@ -185,4 +187,4 @@ result.warnings;   // [] или ['project targets Chroms ^2.0.0 but this build i
 
 Несовпадение версии движка игру не блокирует: `loadConfig` предупреждает, срабатывает `game.events.emit('project-config')`, а ошибки схемы лежат в `game.projectErrors`. Для собственных проверок есть `Chroms.satisfies('1.2.3', '^1.2')`, `Chroms.compareVersions('1.2.0', '1.2.3')` и `Chroms.isCompatible('^1.2.3')`.
 
-Версия: **1.2.3** (`Chroms.version`, `Chroms.VERSION`).
+Версия: **1.3.0** (`Chroms.version`, `Chroms.VERSION`).
