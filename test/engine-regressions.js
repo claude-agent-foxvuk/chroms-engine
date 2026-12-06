@@ -66,6 +66,32 @@ async function run() {
   tileWorld.step(1 / 60, []);
   assert.ok(tileMover.x <= 3.01, 'fast body should stop before a solid tile: ' + tileMover.x);
 
+  // A 60fps frame runs two 120Hz substeps. Contacts are resolved in each
+  // substep, but callbacks must still fire once per frame, as in 1.2.
+  const reportWorld = new Chroms.PhysicsWorld({ fixedStep: 1 / 120 });
+  const reportA = { x: 0, y: 0, width: 10, height: 10, active: true };
+  const reportB = { x: 5, y: 0, width: 10, height: 10, active: true };
+  reportWorld.add(reportA);
+  reportWorld.add(reportB, { immovable: true });
+  let pairReports = 0;
+  reportWorld.addCollider(reportA, reportB, () => { pairReports += 1; }, { overlapOnly: true });
+  const reportMap = new Chroms.Tilemap(null, {
+    tileWidth: 16,
+    tileHeight: 16,
+    width: 2,
+    height: 2,
+    layers: [{ name: 'walls', solid: true, data: [1, 1, 1, 1] }]
+  });
+  const tileReporter = { x: 0, y: -16, width: 16, height: 16, active: true };
+  reportWorld.add(tileReporter);
+  let tileReports = 0;
+  reportWorld.addTilemapCollider(tileReporter, reportMap, () => { tileReports += 1; });
+  tileReporter.body.setVelocity(0, 1000);
+  reportWorld.step(1 / 60, []);
+  assert.strictEqual(reportWorld.stats.steps, 2, 'the frame should run two substeps');
+  assert.strictEqual(pairReports, 1, 'overlap callback should fire once per frame');
+  assert.strictEqual(tileReports, 1, 'tile callback should fire once per frame');
+
   // New radius queries and all-hit raycasts.
   const queryWorld = new Chroms.PhysicsWorld();
   const near = { x: 4, y: 4, width: 4, height: 4, active: true };

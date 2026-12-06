@@ -4,6 +4,16 @@ Most of this page covers v1.0 → v1.1, because that release changed behavior. v
 
 v1.1 keeps the four public v1.0 concepts (`Chroms.Game`, `Chroms.Scene`, `Chroms.Sprite`, `Chroms.Text`) and the shape of `this.add` / `this.physics`, so most small games run unchanged. This page lists the behavioral differences that can still surprise you.
 
+## Upgrading to 1.3.0
+
+1.3.0 is additive for gameplay code: new math helpers and physics queries, stricter asset and spritesheet checks, and an optional CLI. Three details can still matter:
+
+- `AssetLoader`'s JSON storage property is now `loader.jsonAssets`. It used to be `loader.json`, which shadowed the `loader.json(key, url)` method. Use `loader.getJSON(key)` or the new property; loading and reading JSON assets is otherwise unchanged.
+- Bare and wildcard ranges such as `1.2` and `1.2.x` now match every patch release in that prefix. Before, `1.2` matched only `1.2.0`. Ranges with operators (`^`, `~`, `>=`, `<=`, `>`, `<`) are unchanged, and malformed forms such as `1.*.3` are rejected.
+- Collision and tilemap callbacks still fire once per frame even though physics can run several substeps. The world now resolves contacts inside each substep so fast bodies and tilemaps no longer tunnel.
+
+The optional `chroms` CLI (Node.js 18+) pins an exact engine version in `chroms.lock.json`; see [the project manager guide](project-manager.md). It is not part of the browser runtime, and projects without a lock file keep working as before.
+
 ## Running v1.0 code
 
 ```js

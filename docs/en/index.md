@@ -99,7 +99,8 @@ python -m http.server 8080
 | [Assets, audio, storage](assets-audio-storage.md) | Loader queues, progress, sheets/atlases, music/SFX, `game.storage` |
 | [Tilemaps](tilemaps.md) | Map format, layers, rendering, solid tiles, dynamic edits |
 | [AI agents](ai-agents.md) | Recommended reading order, invariants, code recipes, validation loop |
-| [Migration and upgrades](migration.md) | 1.0 → 1.1 behavior changes and 1.1 → 1.2 notes |
+| [Project/version manager](project-manager.md) | CLI: `status`, `versions`, `use`; lockfile, cache, integrity, backups |
+| [Migration and upgrades](migration.md) | 1.0 → 1.1 behavior changes, 1.2 notes and the 1.3.0 upgrade |
 
 Russian translation: [`../ru/index.md`](../ru/index.md).
 
@@ -168,7 +169,7 @@ A project describes itself in `chroms.config.json` next to its entry page — th
 }
 ```
 
-`engine` is the Chroms version the project was built against. It accepts an exact version (`1.2.3`) or a range (`^1.2`, `~1.2.3`, `>=1.2.0`, `1.x`, `*`). The rest is ordinary package metadata; `name` and `engine` are required and everything else is optional.
+`engine` is the Chroms version the project was built against. It accepts an exact version (`1.2.3`), a partial prefix (`1.2`, `1.2.x`) or a range (`^1.2`, `~1.2.3`, `>=1.2.0`, `1.x`, `*`). The rest is ordinary package metadata; `name` and `engine` are required and everything else is optional.
 
 ```javascript
 // Fetch and validate the manifest, then hand it to the game.

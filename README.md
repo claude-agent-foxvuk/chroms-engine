@@ -185,7 +185,7 @@ python -m http.server 8080
 - A release is one commit that bumps the version, fills in `CHANGELOG.md` and ships the rebuilt bundle. That commit gets a single annotated tag `vMAJOR.MINOR.PATCH`.
 - Only releases are tagged. A commit that does not change the version — a docs refresh, or a fix that lands after a release was already tagged — gets no tag of its own: it is inside the history of the next release tag, so `git log v1.1.3` and release diffs already contain it. Avoid version-like names such as `v1.2.1+docs.1`, which readers and tooling take for a release that never existed.
 - Use annotated tags (`git tag -a v1.3.0 -m "Chroms 1.3.0: ..."`), not lightweight ones, so `git describe` and GitHub Releases have a message and a tagger date.
-- Checklist: bump the version everywhere → `node build.js` → `node --check chroms.js` → `node test/smoke.js` → update `CHANGELOG.md` and the README's "What changed" section → commit → tag → `git push origin main --tags`.
+- Checklist: bump the version everywhere → `node build.js` → `npm run check` → `npm test` → update `CHANGELOG.md` and the README's "What changed" section → commit → tag → `git push origin main --tags`.
 
 ## Design notes
 

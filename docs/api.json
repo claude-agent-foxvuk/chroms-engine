@@ -64,6 +64,7 @@
       "versions": "chroms versions [--project PATH] [--repo OWNER/REPO]",
       "use": "chroms use VERSION [--project PATH] [--repo OWNER/REPO] [--force]"
     },
+    "exitCodes": { "0": "ok", "1": "usage, I/O or download error", "2": "status mismatch or incompatible version" },
     "integrity": "SHA-256 recorded in the lock file; previous project bundle backed up in the user cache"
   },
   "gameConfig": {
@@ -307,7 +308,7 @@
       "pointer": ["x", "y", "worldX", "worldY", "isDown", "justDown", "justUp", "downTime", "button"]
     },
     "AssetLoader": {
-      "properties": ["queue", "images", "audios", "texts", "spritesheets", "atlases", "errors", "loaded", "total", "progress", "isLoading"],
+      "properties": ["queue", "images", "audios", "jsonAssets", "texts", "spritesheets", "atlases", "errors", "loaded", "total", "progress", "isLoading"],
       "methods": ["image(key, url)", "audio(key, url)", "json(key, url)", "text(key, url)", "spritesheet(key, url, fw, fh, { margin, spacing }?)", "atlas(key, imageUrl, dataOrUrl)", "getImage(key)", "getAudio(key)", "getJSON(key, fallback?)", "getText(key, fallback?)", "get(key)", "getFrame(key, frame)", "has(key)", "reset()", "start(onProgress?, onComplete?)"]
     },
     "SoundManager": {

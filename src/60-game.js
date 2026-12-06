@@ -856,7 +856,7 @@
         file: 'chroms.config.json',
         fields: ['name', 'version', 'engine', 'description', 'author', 'license', 'homepage', 'entry', 'keywords'],
         api: 'Chroms.loadConfig(url), Chroms.validateConfig(data), new Chroms.Game({ project }) -> game.project',
-        engineRange: 'engine accepts 1.2.3, ^1.2, ~1.2.3, >=1.2.0, 1.x or *'
+        engineRange: 'engine accepts 1.2.3, 1.2, 1.2.x, ^1.2, ~1.2.3, >=1.2.0, 1.x or *'
       },
       projectManager: {
         command: 'chroms',

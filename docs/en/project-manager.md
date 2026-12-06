@@ -8,7 +8,7 @@ The official `chroms` command-line tool shows which engine bundle a project uses
 - A project manifest named `chroms.config.json` with valid `name` and `engine` fields.
 - Internet access to the Chroms GitHub API when a version is not already cached.
 
-After the `v1.3.0` release is published, install the CLI from the official GitHub repository with `npm install --global github:claude-agent-foxvuk/chroms-engine#v1.3.0`. While using a local checkout, run `node /path/to/chroms-engine/bin/chroms.js ...`. The package exposes the `chroms` executable through its `bin` entry.
+Install the CLI from a tagged release of the official repository with `npm install --global github:claude-agent-foxvuk/chroms-engine#v1.3.0`. While using a local checkout, run `node /path/to/chroms-engine/bin/chroms.js ...`. The package exposes the `chroms` executable through its `bin` entry.
 
 Run the CLI from the project directory (or a child directory), or pass `--project PATH`.
 
@@ -35,6 +35,8 @@ chroms use 1.3.0 --force
 
 `--force` skips only the compatibility-range check. The requested bundle must still be a valid tagged Chroms version. `--repo OWNER/REPO` selects a GitHub repository (useful for testing forks); `CHROMS_REPO` sets the default repository. `--project` and `-p` select a project explicitly. The CLI searches parent directories for `chroms.config.json` when no project path is supplied.
 
+`status` exits with `0` when the lock, bundle and engine range agree, `2` when any of them does not, and `1` for usage, I/O or download errors. `--force` does not change the manifest range, so `status` keeps reporting an incompatible version until the range or the locked version changes.
+
 ## Locking, backups and recovery
 
 A successful switch writes two project files:
@@ -42,6 +44,6 @@ A successful switch writes two project files:
 - `chroms.js` — the selected engine bundle used by the project.
 - `chroms.lock.json` — the exact version, source repository, bundle path and SHA-256 digest.
 
-The previous project bundle is saved under the user cache's `backups/` directory before it is replaced. Engine downloads are cached under `engines/`; set `CHROMS_CACHE_DIR` to choose a different cache location. If activation fails, the manager restores the prior bundle and lock file. If a bundle is edited after activation, `status` reports an integrity mismatch; rerun `chroms use <locked-version>` to restore the cached copy.
+The previous project bundle is saved under the user cache's `backups/` directory before it is replaced. Engine downloads are cached under `engines/` in `~/.cache/chroms` (`%LOCALAPPDATA%\chroms` on Windows); set `CHROMS_CACHE_DIR` to choose a different cache location. If activation fails, the manager restores the prior bundle and lock file. If a bundle is edited after activation, `status` reports an integrity mismatch; rerun `chroms use <locked-version>` to restore the cached copy.
 
 Keep `chroms.lock.json` in version control so collaborators use the same engine version. Keep `chroms.config.json`'s `engine` range as the project's compatibility policy: the range and the exact locked version have different purposes.

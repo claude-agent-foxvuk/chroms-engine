@@ -27,6 +27,8 @@ A feature release that adds the official project/version manager CLI and correct
 - Fixed pointer coordinate conversion for camera/world/HUD input and drag, pointer-cancel cleanup, and JSON asset loading (including HTTP errors).
 - Validated sprite-sheet frame dimensions, spacing and margins; prevented excessive frame counts.
 - Fixed disabled physics worlds, added swept-AABB handling for fast body and tilemap collisions, and made hidden-tab pause stop simulation updates.
+- `AssetLoader` exposes JSON assets as `jsonAssets` instead of shadowing the `json()` method with a `json` property.
+- Collision and tilemap callbacks still fire once per frame when the physics world runs several substeps.
 - The build banner now reads its version from `package.json` and omits timestamps for reproducible builds.
 
 ### Tests

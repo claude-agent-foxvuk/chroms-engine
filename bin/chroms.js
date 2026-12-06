@@ -50,7 +50,7 @@ function parseArgs(args) {
       positional.push(arg);
     }
   }
-  if (!/^[\w.-]+\/[\w.-]+$/.test(options.repo)) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(options.repo)) {
     throw new Error('Repository must be in OWNER/REPO form');
   }
   return { positional, options };
@@ -121,6 +121,9 @@ function getStatus(root, manifest, lock) {
 function cacheRoot(options) {
   if (options.cacheDir) return path.resolve(options.cacheDir);
   if (process.env.CHROMS_CACHE_DIR) return path.resolve(process.env.CHROMS_CACHE_DIR);
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    return path.join(process.env.LOCALAPPDATA, 'chroms');
+  }
   return path.join(os.homedir(), '.cache', 'chroms');
 }
 

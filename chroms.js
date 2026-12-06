@@ -2255,6 +2255,8 @@
       this.fixedStep = opts.fixedStep || 1 / 120;
       this.maxSubSteps = opts.maxSubSteps || 6;
       this.accumulator = 0;
+      this._frameHits = null;
+      this._frameHitStore = new Set();
       this.timeScale = 1;
       this.debug = !!opts.debug;
       this.stats = { steps: 0, pairs: 0, time: 0 };
@@ -2670,6 +2672,15 @@
       return this.queryCircle(x, y, radius, options).length > 0;
     }
 
+    /** True when this body/tile pair was already reported during the current step. */
+    _isDuplicateTileHit(body, tile) {
+      if (!this._frameHits || !body) return false;
+      const key = 'tile|' + body.id + '|' + tile.x + '|' + tile.y + '|' + tile.width + 'x' + tile.height;
+      if (this._frameHits.has(key)) return true;
+      this._frameHits.add(key);
+      return false;
+    }
+
     _notify(a, b, callback) {
       a.collisionCount += 1;
       b.collisionCount += 1;
@@ -2778,6 +2789,8 @@
       this._cacheStore = this._cacheStore || new Map();
       this._cacheStore.clear();
       this._cache = this._cacheStore;
+      this._frameHitStore.clear();
+      this._frameHits = this._frameHitStore;
       try {
         if (!this.enabled) {
           this.accumulator = 0;
@@ -2814,6 +2827,7 @@
       } finally {
         this._cache = null;
         this._sceneFilter = null;
+        this._frameHits = null;
       }
     }
 
@@ -2943,6 +2957,14 @@
               }
               this._separate(bodyA, bodyB);
             }
+            // Several substeps run per frame; report each pair once so
+            // callbacks and collisionCount keep their per-frame meaning.
+            if (this._frameHits) {
+              const key =
+                bodyA.id < bodyB.id ? bodyA.id + '|' + bodyB.id : bodyB.id + '|' + bodyA.id;
+              if (this._frameHits.has(key)) return;
+              this._frameHits.add(key);
+            }
             this._notify(bodyA, bodyB, collider.callback);
           });
         });
@@ -2986,7 +3008,10 @@
           overlapY = Math.min(rect.y + rect.height, tile.y + tile.height) - Math.max(rect.y, tile.y);
         }
         if (overlapX <= 0 || overlapY <= 0) return;
-        hits += 1;
+        // Resolve the overlap every substep but report each body/tile pair
+        // once per frame, matching the pre-substep collision callback rate.
+        const reported = !this._isDuplicateTileHit(body, tile);
+        if (reported) hits += 1;
         const useX = overlapX < overlapY;
         const amount = useX ? overlapX : overlapY;
         const tileCenterX = tile.x + tile.width / 2;
@@ -3008,8 +3033,10 @@
             body.blocked[dirY < 0 ? 'down' : 'up'] = true;
           }
         }
-        if (callback) callback(object, tile);
-        if (tilemap.events) tilemap.events.emit('tile-collision', object, tile);
+        if (reported) {
+          if (callback) callback(object, tile);
+          if (tilemap.events) tilemap.events.emit('tile-collision', object, tile);
+        }
         rect.x = object.x + (body ? body.offsetX : 0);
         rect.y = object.y + (body ? body.offsetY : 0);
       });
@@ -7262,7 +7289,7 @@
         file: 'chroms.config.json',
         fields: ['name', 'version', 'engine', 'description', 'author', 'license', 'homepage', 'entry', 'keywords'],
         api: 'Chroms.loadConfig(url), Chroms.validateConfig(data), new Chroms.Game({ project }) -> game.project',
-        engineRange: 'engine accepts 1.2.3, ^1.2, ~1.2.3, >=1.2.0, 1.x or *'
+        engineRange: 'engine accepts 1.2.3, 1.2, 1.2.x, ^1.2, ~1.2.3, >=1.2.0, 1.x or *'
       },
       projectManager: {
         command: 'chroms',

@@ -60,7 +60,7 @@ new Chroms.Game({ width: 800, height: 600, backgroundColor: '#181825', scene: [M
 ## Project config
 
 chroms.config.json describes the project: name, version, engine, description, author, license, homepage, entry, keywords.
-Only name and engine are required. engine is the Chroms version the project targets: 1.2.3, ^1.2, ~1.2.3, >=1.2.0, 1.x or *.
+Only name and engine are required. engine is the Chroms version the project targets: 1.2.3, 1.2, 1.2.x, ^1.2, ~1.2.3, >=1.2.0, 1.x or *.
 Chroms.loadConfig('chroms.config.json') -> Promise<normalized config>; Chroms.validateConfig(obj) -> { ok, errors, warnings, config }.
 new Chroms.Game({ project }) -> game.project, game.projectErrors, game.describe().project. An engine mismatch warns; it does not throw.
 Chroms.satisfies('1.2.3', '^1.2'), Chroms.compareVersions(a, b), Chroms.isCompatible('^1.2.3').
@@ -70,6 +70,7 @@ Chroms.satisfies('1.2.3', '^1.2'), Chroms.compareVersions(a, b), Chroms.isCompat
 `Chroms.Math`: `moveTowards(current, target, maxDelta)`, `normalizeAngle(radians)`, `lerpAngle(from, to, t)`, `pingPong(value, length)`, `roundTo(value, decimals?)`.
 `PhysicsWorld`: `raycastAll(x1, y1, x2, y2, options?)`, `queryCircle(x, y, radius, options?)`, `overlapCircle(x, y, radius, options?)`, `overlapRect(x, y, width, height)`, `overlapPoint(x, y)`.
 The 1.3.0 release also hardens config cloning and Canvas state, fixes pointer/drag coordinate conversion and HTTP asset errors, validates spritesheets, handles swept-AABB collisions, and respects pauseOnHidden.
+AssetLoader JSON assets are stored in `loader.jsonAssets`; `loader.json(key, url)` remains the loader method. Collision callbacks still fire once per frame while physics may run several substeps.
 
 ## Official project/version CLI (Node.js 18+)
 
