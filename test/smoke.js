@@ -163,8 +163,9 @@ global.localStorage = (() => {
 })();
 
 const Chroms = require(path.join(__dirname, '..', 'chroms.js'));
-assert.strictEqual(Chroms.version, '1.2.3');
+assert.strictEqual(Chroms.version, '1.3.0');
 assert.ok(Chroms.describe().systems.physics.includes('AABB'));
+assert.strictEqual(Chroms.describe().projectManager.command, 'chroms');
 
 const parent = createElement('div');
 let sceneRef = null;
@@ -335,11 +336,14 @@ assert.deepStrictEqual(sceneRef.camera.screenToWorld(0, 0), {
 
 // Drag support.
 sceneRef.input.enableDrag(sceneRef.target);
-sceneRef.input.pointer.worldX = sceneRef.target.x + 1;
-sceneRef.input.pointer.worldY = sceneRef.target.y + 1;
+const dragStart = sceneRef.camera.worldToScreen(sceneRef.target.x + 1, sceneRef.target.y + 1);
+sceneRef.input.pointer.x = dragStart.x;
+sceneRef.input.pointer.y = dragStart.y;
 sceneRef.input.pointer.isDown = true;
 sceneRef.input._beginDrag();
-sceneRef.input.pointer.worldX += 10;
+const dragNext = sceneRef.camera.worldToScreen(sceneRef.target.x + 11, sceneRef.target.y + 1);
+sceneRef.input.pointer.x = dragNext.x;
+sceneRef.input.pointer.y = dragNext.y;
 sceneRef.input._dragMove();
 assert.ok(sceneRef.target.x > 500, 'drag should move the object');
 sceneRef.input._endDrag();
@@ -556,6 +560,7 @@ assert.strictEqual(
 
 // A cancelled pointer must not leave input stuck.
 sceneRef.input.pointers.set(9, { x: 0, y: 0, isDown: true });
+sceneRef.input._primaryPointerId = 9;
 sceneRef.input.pointer.isDown = true;
 const cancelHandlers = listenerMap.pointercancel || [];
 assert.ok(cancelHandlers.length > 0, 'pointercancel should be listened for');
@@ -696,8 +701,9 @@ interactive.setInteractive({
   onClick: () => seen.push('click'),
   onHover: () => seen.push('over')
 });
-sceneRef.input.pointer.worldX = 410;
-sceneRef.input.pointer.worldY = 210;
+const interactiveScreen = sceneRef.camera.worldToScreen(410, 210);
+sceneRef.input.pointer.x = interactiveScreen.x;
+sceneRef.input.pointer.y = interactiveScreen.y;
 sceneRef.input.update();
 assert.deepStrictEqual(seen, ['over'], 'interactive should emit pointerover');
 sceneRef.input.pointer.justDown = true;
@@ -1134,6 +1140,11 @@ assert.ok(!Chroms.satisfies('2.0.0', '^1.2.3'));
 assert.ok(Chroms.satisfies('1.2.9', '~1.2.3'));
 assert.ok(!Chroms.satisfies('1.3.0', '~1.2.3'));
 assert.ok(Chroms.satisfies('1.9.0', '1.x'));
+assert.ok(Chroms.satisfies('1.2.3', '1.2.x'));
+assert.ok(Chroms.satisfies('1.2.99', '1.2.*'));
+assert.ok(!Chroms.satisfies('1.3.0', '1.2.x'));
+assert.ok(Chroms.satisfies('1.2.3', '1.2'));
+assert.ok(!Chroms.satisfies('1.2.3', '1.*.3'));
 assert.ok(Chroms.satisfies('1.2.3', '>=1.2.0, <2.0.0'));
 assert.ok(Chroms.isCompatible('^1.0.0'));
 
@@ -1152,6 +1163,7 @@ assert.ok(!emptyConfig.ok, 'name and engine are required');
 assert.ok(emptyConfig.errors.length >= 2);
 const badEngine = Chroms.validateConfig({ name: 'x', engine: 'latest' });
 assert.ok(!badEngine.ok, 'a malformed engine range is rejected');
+assert.ok(!Chroms.validateConfig({ name: 'x', engine: '1.*.3' }).ok, 'wildcards cannot be followed by a numeric segment');
 const futureEngine = Chroms.validateConfig({ name: 'x', engine: '^9.0.0' });
 assert.ok(futureEngine.ok, 'an engine mismatch only warns');
 assert.strictEqual(futureEngine.warnings.length, 1);
@@ -1218,11 +1230,14 @@ const draggable = sceneRef.add.rect(10, 50, 40, 40, '#ffffff');
 game.input.enableDrag(draggable, { dragX: false });
 draggable.x = 90;
 const dragPointer = game.input.pointer;
-dragPointer.worldX = 100;
-dragPointer.worldY = 60;
+const startScreen = sceneRef.camera.worldToScreen(100, 60);
+dragPointer.x = startScreen.x;
+dragPointer.y = startScreen.y;
 game.input._beginDrag();
 assert.ok(game.input._dragging, 'the drag starts on the object');
-dragPointer.worldX = 160;
+const movedScreen = sceneRef.camera.worldToScreen(160, 60);
+dragPointer.x = movedScreen.x;
+dragPointer.y = movedScreen.y;
 game.input._dragMove();
 assert.strictEqual(draggable.x, 90, 'a locked axis holds the drag-start position');
 assert.strictEqual(draggable.y, 50);

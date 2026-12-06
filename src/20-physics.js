@@ -488,23 +488,70 @@
       );
     }
 
+    /** Return first swept-AABB contact during the previous integration substep. */
+    _sweptAABB(a, b) {
+      const ax = Number.isFinite(a._stepStartX) ? a._stepStartX : a.x;
+      const ay = Number.isFinite(a._stepStartY) ? a._stepStartY : a.y;
+      const bx = Number.isFinite(b._stepStartX) ? b._stepStartX : b.x;
+      const by = Number.isFinite(b._stepStartY) ? b._stepStartY : b.y;
+      const dx = (a.x - ax) - (b.x - bx);
+      const dy = (a.y - ay) - (b.y - by);
+      let xEntry;
+      let xExit;
+      let yEntry;
+      let yExit;
+
+      if (dx > 0) {
+        xEntry = (bx - (ax + a.width)) / dx;
+        xExit = (bx + b.width - ax) / dx;
+      } else if (dx < 0) {
+        xEntry = (bx + b.width - ax) / dx;
+        xExit = (bx - (ax + a.width)) / dx;
+      } else {
+        if (ax + a.width <= bx || ax >= bx + b.width) return null;
+        xEntry = -Infinity;
+        xExit = Infinity;
+      }
+
+      if (dy > 0) {
+        yEntry = (by - (ay + a.height)) / dy;
+        yExit = (by + b.height - ay) / dy;
+      } else if (dy < 0) {
+        yEntry = (by + b.height - ay) / dy;
+        yExit = (by - (ay + a.height)) / dy;
+      } else {
+        if (ay + a.height <= by || ay >= by + b.height) return null;
+        yEntry = -Infinity;
+        yExit = Infinity;
+      }
+
+      const entry = Math.max(xEntry, yEntry);
+      const exit = Math.min(xExit, yExit);
+      if (entry > exit || entry < 0 || entry > 1) return null;
+      return { time: entry, axis: xEntry > yEntry ? 'x' : 'y' };
+    }
+
     /** Cast a ray and return the nearest hit, or null. */
     raycast(x1, y1, x2, y2, options) {
+      return this.raycastAll(x1, y1, x2, y2, options)[0] || null;
+    }
+    /** Cast a ray and return every hit sorted from nearest to farthest. */
+    raycastAll(x1, y1, x2, y2, options) {
       const opts = options || {};
       const dx = x2 - x1;
       const dy = y2 - y1;
       const length = Math.hypot(dx, dy);
-      if (length === 0) return null;
+      if (length === 0) return [];
       const dirX = dx / length;
       const dirY = dy / length;
       const targets = opts.targets ? this._bodiesOf(opts.targets) : this.bodies;
-      let best = null;
+      const hits = [];
       targets.forEach((body) => {
         if (!body.enabled || (body.isSensor && !opts.includeSensors)) return;
         const rect = { x: body.x, y: body.y, width: body.width, height: body.height };
         const hit = this._rayVsRect(x1, y1, dirX, dirY, length, rect);
-        if (hit && (!best || hit.distance < best.distance)) {
-          best = {
+        if (hit) {
+          hits.push({
             body,
             object: body.object,
             x: x1 + dirX * hit.distance,
@@ -512,10 +559,10 @@
             distance: hit.distance,
             normalX: hit.normalX,
             normalY: hit.normalY
-          };
+          });
         }
       });
-      return best;
+      return hits.sort((a, b) => a.distance - b.distance);
     }
     _rayVsRect(ox, oy, dx, dy, maxDistance, rect) {
       let tmin = 0;
@@ -566,10 +613,34 @@
         );
       });
     }
+    overlapRect(x, y, width, height) {
+      return this.queryRect(x, y, width, height).length > 0;
+    }
     queryPoint(x, y) {
       return this.bodies.filter(
         (body) => x >= body.x && x <= body.x + body.width && y >= body.y && y <= body.y + body.height
       );
+    }
+    overlapPoint(x, y) {
+      return this.queryPoint(x, y).length > 0;
+    }
+    /** Bodies whose AABB intersects a circle. Optional targets may be bodies, objects, groups or arrays. */
+    queryCircle(x, y, radius, options) {
+      const r = Number(radius);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r) || r < 0) return [];
+      const opts = options || {};
+      const targets = opts.targets ? this._bodiesOf(opts.targets) : this.bodies;
+      const radiusSq = r * r;
+      return targets.filter((body) => {
+        if (!body || body.enabled === false || body.active === false || (body.object && body.object.active === false)) return false;
+        const nearestX = Math.max(body.x, Math.min(x, body.x + body.width));
+        const nearestY = Math.max(body.y, Math.min(y, body.y + body.height));
+        return MathUtils.distanceSq(x, y, nearestX, nearestY) <= radiusSq;
+      });
+    }
+    /** True when at least one active body intersects the circle. */
+    overlapCircle(x, y, radius, options) {
+      return this.queryCircle(x, y, radius, options).length > 0;
     }
 
     _notify(a, b, callback) {
@@ -681,21 +752,36 @@
       this._cacheStore.clear();
       this._cache = this._cacheStore;
       try {
-        if (!this.enabled || this.bodies.length === 0) {
+        if (!this.enabled) {
+          this.accumulator = 0;
+          this.stats.steps = 0;
+          this.stats.time = 0;
+          return;
+        }
+        const start = performance.now();
+        if (this.bodies.length === 0) {
           this._processColliders();
+          this.stats.steps = 0;
+          this.stats.time = performance.now() - start;
           return;
         }
         const dt = (delta || 0) * this.timeScale;
         this.accumulator += dt;
         let steps = 0;
-        const start = performance.now();
         while (this.accumulator >= this.fixedStep && steps < this.maxSubSteps) {
           this._integrate(this.fixedStep);
+          this._processColliders();
           this.accumulator -= this.fixedStep;
           steps += 1;
         }
+        if (steps === 0) {
+          this.bodies.forEach((body) => {
+            body._stepStartX = body.x;
+            body._stepStartY = body.y;
+          });
+          this._processColliders();
+        }
         if (this.accumulator > this.fixedStep * this.maxSubSteps) this.accumulator = 0;
-        this._processColliders();
         this.stats.steps = steps;
         this.stats.time = performance.now() - start;
       } finally {
@@ -722,6 +808,8 @@
 
     _integrate(dt) {
       this.bodies.forEach((body) => {
+        body._stepStartX = body.x;
+        body._stepStartY = body.y;
         body.blocked.up = false;
         body.blocked.down = false;
         body.blocked.left = false;
@@ -807,9 +895,25 @@
             if (!bodyB.enabled || !bodyB.active || bodyB.object.active === false) return;
             if (!this._bodyActive(bodyB)) return;
             if (!this._allowsPair(bodyA, bodyB)) return;
-            if (!this._intersects(bodyA, bodyB)) return;
+            const intersects = this._intersects(bodyA, bodyB);
+            const swept = intersects ? null : this._sweptAABB(bodyA, bodyB);
+            if (!intersects && !swept) return;
             this.stats.pairs += 1;
-            if (!collider.overlapOnly && !bodyA.isSensor && !bodyB.isSensor) {
+            const solid = !collider.overlapOnly && !bodyA.isSensor && !bodyB.isSensor;
+            if (solid) {
+              if (swept) {
+                const time = swept.time + 0.001;
+                const startAX = Number.isFinite(bodyA._stepStartX) ? bodyA._stepStartX : bodyA.x;
+                const startAY = Number.isFinite(bodyA._stepStartY) ? bodyA._stepStartY : bodyA.y;
+                const startBX = Number.isFinite(bodyB._stepStartX) ? bodyB._stepStartX : bodyB.x;
+                const startBY = Number.isFinite(bodyB._stepStartY) ? bodyB._stepStartY : bodyB.y;
+                const targetAX = startAX + (bodyA.x - startAX) * time;
+                const targetAY = startAY + (bodyA.y - startAY) * time;
+                const targetBX = startBX + (bodyB.x - startBX) * time;
+                const targetBY = startBY + (bodyB.y - startBY) * time;
+                bodyA._moveBy(targetAX - bodyA.x, targetAY - bodyA.y);
+                bodyB._moveBy(targetBX - bodyB.x, targetBY - bodyB.y);
+              }
               this._separate(bodyA, bodyB);
             }
             this._notify(bodyA, bodyB, collider.callback);
@@ -828,13 +932,32 @@
       const rect = body
         ? { x: body.x, y: body.y, width: body.width, height: body.height }
         : { x: object.x, y: object.y, width: object.width, height: object.height };
-      const tiles = tilemap.getSolidTilesInRect(rect.x, rect.y, rect.width, rect.height);
+      const startX = body && Number.isFinite(body._stepStartX) ? body._stepStartX : rect.x;
+      const startY = body && Number.isFinite(body._stepStartY) ? body._stepStartY : rect.y;
+      const left = Math.min(rect.x, startX);
+      const top = Math.min(rect.y, startY);
+      const right = Math.max(rect.x + rect.width, startX + rect.width);
+      const bottom = Math.max(rect.y + rect.height, startY + rect.height);
+      const tiles = tilemap.getSolidTilesInRect(left, top, right - left, bottom - top);
       let hits = 0;
       tiles.forEach((tile) => {
-        const overlapX =
+        let overlapX =
           Math.min(rect.x + rect.width, tile.x + tile.width) - Math.max(rect.x, tile.x);
-        const overlapY =
+        let overlapY =
           Math.min(rect.y + rect.height, tile.y + tile.height) - Math.max(rect.y, tile.y);
+        if ((overlapX <= 0 || overlapY <= 0) && body) {
+          const swept = this._sweptAABB(body, tile);
+          if (!swept) return;
+          const time = swept.time + 0.001;
+          const targetX = body._stepStartX + (body.x - body._stepStartX) * time;
+          const targetY = body._stepStartY + (body.y - body._stepStartY) * time;
+          object.x += targetX - body.x;
+          object.y += targetY - body.y;
+          rect.x = body.x;
+          rect.y = body.y;
+          overlapX = Math.min(rect.x + rect.width, tile.x + tile.width) - Math.max(rect.x, tile.x);
+          overlapY = Math.min(rect.y + rect.height, tile.y + tile.height) - Math.max(rect.y, tile.y);
+        }
         if (overlapX <= 0 || overlapY <= 0) return;
         hits += 1;
         const useX = overlapX < overlapY;

@@ -298,9 +298,13 @@ if (hit) {
 ```js
 const bodies = this.physics.queryRect(100, 100, 200, 200);
 const underPointer = this.physics.queryPoint(pointer.worldX, pointer.worldY);
+const nearby = this.physics.queryCircle(player.x, player.y, 120);
+const anyInArea = this.physics.overlapRect(100, 100, 200, 200);
+const anyAtPoint = this.physics.overlapPoint(pointer.worldX, pointer.worldY);
+const anyNearby = this.physics.overlapCircle(player.x, player.y, 120);
 ```
 
-Возвращают `Body[]`; объект — `.object`. Возвращаются только зарегистрированные тела (простые объекты в мир не попадают).
+`queryRect`, `queryPoint` и `queryCircle` возвращают `Body[]`; объект доступен через `.object`. `overlapRect`, `overlapPoint` и `overlapCircle` возвращают boolean. В круговые запросы можно передать `{ targets }` для фильтрации тел. Учитываются только зарегистрированные тела (простые объекты в мире не проверяются).
 
 ### Коллизии с тайлмапом
 

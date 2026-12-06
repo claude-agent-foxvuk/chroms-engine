@@ -304,9 +304,13 @@ Without `targets`, every body is tested. The nearest hit wins.
 ```js
 const bodies = this.physics.queryRect(100, 100, 200, 200);
 const underPointer = this.physics.queryPoint(pointer.worldX, pointer.worldY);
+const nearby = this.physics.queryCircle(player.x, player.y, 120);
+const anyInArea = this.physics.overlapRect(100, 100, 200, 200);
+const anyAtPoint = this.physics.overlapPoint(pointer.worldX, pointer.worldY);
+const anyNearby = this.physics.overlapCircle(player.x, player.y, 120);
 ```
 
-Both return `Body[]`; read `.object` for the game object. Only registered bodies are returned (plain objects are not in the world).
+`queryRect`, `queryPoint` and `queryCircle` return `Body[]`; read `.object` for the game object. `overlapRect`, `overlapPoint` and `overlapCircle` return booleans. Circle queries may take `{ targets }` to filter bodies. Only registered bodies are returned (plain objects are not in the world).
 
 ### Tilemap collision
 

@@ -1,4 +1,4 @@
-# Chroms Engine v1.2.3 — LLM quick reference
+# Chroms Engine v1.3.0 — LLM quick reference
 
 Chroms is a dependency-free Canvas 2D game engine for browsers. Single file: chroms.js.
 API inspired by Phaser 3 (scenes, add factory, groups, tweens, timers, camera); independent implementation.
@@ -64,6 +64,16 @@ Only name and engine are required. engine is the Chroms version the project targ
 Chroms.loadConfig('chroms.config.json') -> Promise<normalized config>; Chroms.validateConfig(obj) -> { ok, errors, warnings, config }.
 new Chroms.Game({ project }) -> game.project, game.projectErrors, game.describe().project. An engine mismatch warns; it does not throw.
 Chroms.satisfies('1.2.3', '^1.2'), Chroms.compareVersions(a, b), Chroms.isCompatible('^1.2.3').
+
+## Version 1.3.0 additions
+
+`Chroms.Math`: `moveTowards(current, target, maxDelta)`, `normalizeAngle(radians)`, `lerpAngle(from, to, t)`, `pingPong(value, length)`, `roundTo(value, decimals?)`.
+`PhysicsWorld`: `raycastAll(x1, y1, x2, y2, options?)`, `queryCircle(x, y, radius, options?)`, `overlapCircle(x, y, radius, options?)`, `overlapRect(x, y, width, height)`, `overlapPoint(x, y)`.
+The 1.3.0 release also hardens config cloning and Canvas state, fixes pointer/drag coordinate conversion and HTTP asset errors, validates spritesheets, handles swept-AABB collisions, and respects pauseOnHidden.
+
+## Official project/version CLI (Node.js 18+)
+
+Run `chroms status`, `chroms versions`, or `chroms use 1.3.0` from a project with chroms.config.json. `--project PATH` selects a project, `--repo OWNER/REPO` selects a GitHub source, and `--force` bypasses only the engine compatibility-range check. Exact active version and bundle SHA-256 are recorded in chroms.lock.json; the selected engine bundle is chroms.js. The previous bundle is backed up in the user cache. See docs/en/project-manager.md and docs/ru/project-manager.md.
 
 ## Lifecycle
 

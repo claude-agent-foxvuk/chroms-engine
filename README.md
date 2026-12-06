@@ -1,4 +1,4 @@
-# Chroms Engine v1.2.3
+# Chroms Engine v1.3.0
 
 A small, dependency-free 2D game engine for the browser. It renders with Canvas 2D, ships as one file, and is designed for two audiences: people who want a readable API, and AI agents that need a predictable, documented surface.
 
@@ -52,6 +52,14 @@ Chroms started in v1.0 as a four-class proof of concept. The current release cov
 - **Tilemaps** — JSON maps, layers, tinted color tiles or sprite-sheet tiles, per-layer collision, dynamic tile edits.
 - **Persistence & math** — localStorage save manager, seeded RNG, vectors, angle/distance helpers, 30+ easings.
 - **AI support** — `Chroms.describe()` runtime manifest plus [`docs/llms.txt`](docs/llms.txt) and [`docs/api.json`](docs/api.json).
+- **Project/version manager (CLI)** — inspect the active engine version, list tagged releases, and switch a project's bundled `chroms.js` with a lockfile and backup.
+
+## What changed in 1.3.0
+
+- Added the official `chroms` CLI: `status`, `versions`, and `use VERSION` manage an exact engine version for projects containing `chroms.config.json`.
+- `chroms.lock.json` records the exact version and bundle SHA-256; switching validates the project's engine range, stores a backup, and updates the bundle and lock together with rollback on failure. `--force` explicitly bypasses the range check.
+- Added five math helpers (`moveTowards`, `normalizeAngle`, `lerpAngle`, `pingPong`, `roundTo`) and five physics queries (`raycastAll`, `queryCircle`, `overlapCircle`, `overlapRect`, `overlapPoint`).
+- Fixed config prototype-pollution risks, Canvas state leaks on render errors, pointer/drag coordinate conversion, HTTP asset failures, invalid spritesheets, disabled physics, fast-body/tilemap tunneling and hidden-tab simulation. Bare and wildcard ranges such as `1.2` and `1.2.x` now match their version prefixes; invalid wildcard forms such as `1.*.3` are rejected.
 
 ## What changed in 1.2.3
 
@@ -134,6 +142,7 @@ English (primary):
 - [Tilemaps](docs/en/tilemaps.md)
 - [Guide for AI agents](docs/en/ai-agents.md)
 - [Migration and upgrades](docs/en/migration.md)
+- [Project/version manager CLI](docs/en/project-manager.md)
 
 Русская документация: [docs/ru/index.md](docs/ru/index.md).
 
@@ -145,6 +154,7 @@ Project metadata lives in [`chroms.config.json`](chroms.config.json) and is desc
 chroms.js          built single-file engine (do not edit by hand)
 chroms.config.json project manifest (name, version, engine, author, license)
 src/*.js           source modules, concatenated in filename order
+bin/chroms.js      official project/version manager CLI
 build.js           node build.js -> chroms.js
 index.html         arena demo (repository entry point / landing page)
 examples/          focused multi-scene mini-games
@@ -174,7 +184,7 @@ python -m http.server 8080
 - The version lives in `package.json`, `chroms.config.json` (`version` and the `engine` range), `src/00-core.js` (`VERSION`), the generated banner of `chroms.js`, the README and docs headers, `docs/api.json`, `docs/llms.txt` and both demo pages. Bump all of them in the same commit, then run `node build.js` (or run the manifest generator first so `engine` matches).
 - A release is one commit that bumps the version, fills in `CHANGELOG.md` and ships the rebuilt bundle. That commit gets a single annotated tag `vMAJOR.MINOR.PATCH`.
 - Only releases are tagged. A commit that does not change the version — a docs refresh, or a fix that lands after a release was already tagged — gets no tag of its own: it is inside the history of the next release tag, so `git log v1.1.3` and release diffs already contain it. Avoid version-like names such as `v1.2.1+docs.1`, which readers and tooling take for a release that never existed.
-- Use annotated tags (`git tag -a v1.2.3 -m "Chroms 1.2.3: ..."`), not lightweight ones, so `git describe` and GitHub Releases have a message and a tagger date.
+- Use annotated tags (`git tag -a v1.3.0 -m "Chroms 1.3.0: ..."`), not lightweight ones, so `git describe` and GitHub Releases have a message and a tagger date.
 - Checklist: bump the version everywhere → `node build.js` → `node --check chroms.js` → `node test/smoke.js` → update `CHANGELOG.md` and the README's "What changed" section → commit → tag → `git push origin main --tags`.
 
 ## Design notes

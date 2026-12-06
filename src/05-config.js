@@ -30,7 +30,11 @@
     if (!match) return null;
     const operator = match[1] || '';
     const parts = [match[2], match[3], match[4]];
-    if (parts[0] === 'x' || parts[0] === 'X' || parts[0] === '*') return { any: true };
+    const wildcard = (part) => part !== undefined && /^[xX*]$/.test(part);
+    if (wildcard(parts[0])) {
+      return parts[1] === undefined && parts[2] === undefined ? { any: true } : null;
+    }
+    if (wildcard(parts[1]) && parts[2] !== undefined && !wildcard(parts[2])) return null;
     const base = {
       major: Number(parts[0]),
       minor: parts[1] === undefined || /^[xX*]$/.test(parts[1]) ? null : Number(parts[1]),
@@ -97,6 +101,14 @@
     if (parsed.any) return true;
     const base = parsed.base;
     const operator = parsed.operator;
+    // Bare versions are shorthand ranges: 1.x, 1.2.x and 1.2 match their prefix.
+    if (operator === '' || operator === '=') {
+      return (
+        target.major === base.major &&
+        (base.minor === null || target.minor === base.minor) &&
+        (base.patch === null || target.patch === base.patch)
+      );
+    }
     if (base.minor === null && base.patch === null) {
       // '^1', '~1', '>=1', '1' — major-only comparisons.
       const delta = compareNumbers(target.major, base.major);

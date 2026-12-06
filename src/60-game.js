@@ -538,15 +538,14 @@
     }
 
     _simulate(delta) {
-      if (!(document.hidden && this.pauseOnHidden)) {
-        // Collect first: a scene that stops itself in update() must not get
-        // a physics step, and a scene launched now starts on the next frame.
-        const running = this.getActiveScenes().filter((scene) => scene.status === 'running');
-        running.forEach((scene) => scene._update(delta));
-        // A scene that stopped or paused itself in update() keeps its bodies frozen.
-        const alive = running.filter((scene) => scene.status === 'running');
-        if (alive.length) this.physics.step(delta, alive);
-      }
+      if (document.hidden && this.pauseOnHidden) return this;
+      // Collect first: a scene that stops itself in update() must not get
+      // a physics step, and a scene launched now starts on the next frame.
+      const running = this.getActiveScenes().filter((scene) => scene.status === 'running');
+      running.forEach((scene) => scene._update(delta));
+      // A scene that stopped or paused itself in update() keeps its bodies frozen.
+      const alive = running.filter((scene) => scene.status === 'running');
+      if (alive.length) this.physics.step(delta, alive);
       this.tweens.update(delta);
       this.time.update(delta);
       this.events.emit('preupdate', delta);
@@ -596,11 +595,11 @@
         this._drawLoading(ctx);
       }
       if (this.transition.alpha > 0) {
-        ctx.save();
-        ctx.globalAlpha = MathUtils.clamp01(this.transition.alpha);
-        ctx.fillStyle = this.transition.color;
-        ctx.fillRect(0, 0, this.width, this.height);
-        ctx.restore();
+        withCanvasState(ctx, () => {
+          ctx.globalAlpha = MathUtils.clamp01(this.transition.alpha);
+          ctx.fillStyle = this.transition.color;
+          ctx.fillRect(0, 0, this.width, this.height);
+        });
       }
       if (this.debug.enabled) this._drawDebug(ctx);
     }
@@ -609,29 +608,29 @@
       const width = Math.min(440, this.width - 80);
       const x = (this.width - width) / 2;
       const y = this.height / 2;
-      ctx.save();
-      ctx.fillStyle = 'rgba(17,17,27,0.7)';
-      ctx.fillRect(0, 0, this.width, this.height);
-      ctx.fillStyle = this.loadingStyle.trackColor;
-      ctx.fillRect(x, y, width, 10);
-      ctx.fillStyle = this.loadingStyle.barColor;
-      ctx.fillRect(x, y, width * MathUtils.clamp01(this.load.progress), 10);
-      ctx.fillStyle = this.loadingStyle.textColor;
-      ctx.font = '16px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(
-        this.loadingStyle.text + ' ' + Math.round(this.load.progress * 100) + '%',
-        this.width / 2,
-        y - 12
-      );
-      ctx.restore();
+      withCanvasState(ctx, () => {
+        ctx.fillStyle = 'rgba(17,17,27,0.7)';
+        ctx.fillRect(0, 0, this.width, this.height);
+        ctx.fillStyle = this.loadingStyle.trackColor;
+        ctx.fillRect(x, y, width, 10);
+        ctx.fillStyle = this.loadingStyle.barColor;
+        ctx.fillRect(x, y, width * MathUtils.clamp01(this.load.progress), 10);
+        ctx.fillStyle = this.loadingStyle.textColor;
+        ctx.font = '16px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(
+          this.loadingStyle.text + ' ' + Math.round(this.load.progress * 100) + '%',
+          this.width / 2,
+          y - 12
+        );
+      });
     }
 
     _drawDebug(ctx) {
       const camera = this.currentScene ? this.currentScene.camera : null;
-      ctx.save();
-      ctx.font = '12px monospace';
+      withCanvasState(ctx, () => {
+        ctx.font = '12px monospace';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       if (this.debug.showFps) {
@@ -671,7 +670,7 @@
         ctx.arc(pointer.x, pointer.y, 4, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.restore();
+      });
     }
 
     /**
@@ -714,8 +713,8 @@
       const width = Math.min(640, this.width - padding * 2);
       const x = (this.width - width) / 2;
       const top = this.height / 2 - 92;
-      ctx.save();
-      ctx.fillStyle = 'rgba(17,17,27,0.88)';
+      withCanvasState(ctx, () => {
+        ctx.fillStyle = 'rgba(17,17,27,0.88)';
       ctx.fillRect(0, 0, this.width, this.height);
       ctx.fillStyle = 'rgba(49,50,68,0.96)';
       ctx.fillRect(x, top, width, 184);
@@ -741,7 +740,7 @@
       ctx.fillStyle = '#6c7086';
       ctx.font = '12px monospace';
       ctx.fillText('game.clearError() dismisses this overlay', x + padding, top + 158);
-      ctx.restore();
+      });
       return this;
     }
 
@@ -858,6 +857,13 @@
         fields: ['name', 'version', 'engine', 'description', 'author', 'license', 'homepage', 'entry', 'keywords'],
         api: 'Chroms.loadConfig(url), Chroms.validateConfig(data), new Chroms.Game({ project }) -> game.project',
         engineRange: 'engine accepts 1.2.3, ^1.2, ~1.2.3, >=1.2.0, 1.x or *'
+      },
+      projectManager: {
+        command: 'chroms',
+        node: '>=18',
+        guide: 'docs/en/project-manager.md',
+        commands: ['status', 'versions', 'use <version>'],
+        lockFile: 'chroms.lock.json'
       },
       runtime: 'browser',
       renderer: 'Canvas 2D',

@@ -8,7 +8,7 @@
       this.queue = [];
       this.images = {};
       this.audios = {};
-      this.json = {};
+      this.jsonAssets = {};
       this.texts = {};
       this.spritesheets = {};
       this.atlases = {};
@@ -42,14 +42,22 @@
      */
     spritesheet(key, url, frameWidth, frameHeight, options) {
       const opts = options || {};
+      if (!Number.isFinite(frameWidth) || frameWidth <= 0 || !Number.isFinite(frameHeight) || frameHeight <= 0) {
+        throw new RangeError('[Chroms] Sprite sheet frame dimensions must be positive finite numbers');
+      }
+      const margin = opts.margin === undefined ? 0 : opts.margin;
+      const spacing = opts.spacing === undefined ? 0 : opts.spacing;
+      if (!Number.isFinite(margin) || margin < 0 || !Number.isFinite(spacing) || spacing < 0) {
+        throw new RangeError('[Chroms] Sprite sheet margin and spacing must be non-negative finite numbers');
+      }
       this.queue.push({
         type: 'spritesheet',
         key,
         url,
         frameWidth,
         frameHeight,
-        margin: opts.margin || 0,
-        spacing: opts.spacing || 0
+        margin,
+        spacing
       });
       return this;
     }
@@ -66,7 +74,7 @@
       return this.audios[key] || null;
     }
     getJSON(key, fallback) {
-      return key in this.json ? this.json[key] : fallback === undefined ? null : fallback;
+      return key in this.jsonAssets ? this.jsonAssets[key] : fallback === undefined ? null : fallback;
     }
     getText(key, fallback) {
       return key in this.texts ? this.texts[key] : fallback === undefined ? null : fallback;
@@ -75,7 +83,7 @@
       return (
         this.images[key] ||
         this.audios[key] ||
-        this.json[key] ||
+        this.jsonAssets[key] ||
         this.texts[key] ||
         this.spritesheets[key] ||
         this.atlases[key] ||
@@ -111,7 +119,7 @@
       return (
         key in this.images ||
         key in this.audios ||
-        key in this.json ||
+        key in this.jsonAssets ||
         key in this.texts ||
         key in this.spritesheets ||
         key in this.atlases
@@ -204,6 +212,10 @@
             const fh = item.frameHeight;
             const cols = Math.max(1, Math.floor((img.width - item.margin) / (fw + item.spacing)));
             const rows = Math.max(1, Math.floor((img.height - item.margin) / (fh + item.spacing)));
+            if (!Number.isFinite(cols * rows) || cols * rows > 100000) {
+              fail(new RangeError('Sprite sheet contains too many frames (limit: 100000)'));
+              return;
+            }
             for (let row = 0; row < rows; row += 1) {
               for (let col = 0; col < cols; col += 1) {
                 frames.push({
@@ -270,7 +282,10 @@
           img.src = item.url;
           if (typeof item.dataOrUrl === 'string') {
             fetch(item.dataOrUrl)
-              .then((res) => res.json())
+              .then((res) => {
+                if (!res || res.ok === false) throw new Error('Atlas data request failed (' + (res && res.status) + ')');
+                return res.json();
+              })
               .then((value) => {
                 data = value;
                 finish();
@@ -304,15 +319,21 @@
           audio.load();
         } else if (item.type === 'json') {
           fetch(item.url)
-            .then((res) => res.json())
+            .then((res) => {
+              if (!res || res.ok === false) throw new Error('JSON request failed (' + (res && res.status) + '): ' + item.url);
+              return res.json();
+            })
             .then((value) => {
-              this.json[item.key] = value;
+              this.jsonAssets[item.key] = value;
               tick(item);
             })
             .catch(fail);
         } else if (item.type === 'text') {
           fetch(item.url)
-            .then((res) => res.text())
+            .then((res) => {
+              if (!res || res.ok === false) throw new Error('Text request failed (' + (res && res.status) + '): ' + item.url);
+              return res.text();
+            })
             .then((value) => {
               this.texts[item.key] = value;
               tick(item);
@@ -349,6 +370,7 @@
         button: 0
       };
       this.pointers = new Map();
+      this._primaryPointerId = null;
       this.combos = {};
       this.wheelDelta = 0;
       this.enabled = true;
@@ -391,6 +413,7 @@
         this.justPressed = {};
         this.justReleased = {};
         this.pointers.clear();
+        this._primaryPointerId = null;
         this.pointer.isDown = false;
         this.pointer.justDown = false;
         this.pointer.justUp = false;
@@ -401,6 +424,9 @@
         if (!this.enabled) return;
         canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
         const point = this._pointFromEvent(e);
+        this.pointers.set(e.pointerId, { x: point.x, y: point.y, isDown: true });
+        if (this._primaryPointerId !== null) return;
+        this._primaryPointerId = e.pointerId;
         this.pointer.x = point.x;
         this.pointer.y = point.y;
         this.pointer.isDown = true;
@@ -408,24 +434,28 @@
         this.pointer.downTime = performance.now();
         this.pointer.button = e.button || 0;
         this._pressure = e.pressure === undefined ? 1 : e.pressure;
-        this.pointers.set(e.pointerId, { x: point.x, y: point.y, isDown: true });
         if (this._dragTargets.length) this._beginDrag();
       });
       on(canvas, 'pointermove', (e) => {
         if (!this.enabled) return;
         const point = this._pointFromEvent(e);
-        this.pointer.x = point.x;
-        this.pointer.y = point.y;
         if (this.pointers.has(e.pointerId)) {
           const p = this.pointers.get(e.pointerId);
           p.x = point.x;
           p.y = point.y;
         }
+        if (this._primaryPointerId !== null && e.pointerId !== this._primaryPointerId) return;
+        this.pointer.x = point.x;
+        this.pointer.y = point.y;
         if (this._dragging) this._dragMove();
       });
       const releasePointer = (e) => {
         if (!this.enabled) return;
-        if (e && this.pointers.has(e.pointerId)) this.pointers.delete(e.pointerId);
+        if (e) {
+          if (this.pointers.has(e.pointerId)) this.pointers.delete(e.pointerId);
+          if (e.pointerId !== this._primaryPointerId) return;
+        }
+        this._primaryPointerId = null;
         if (this.pointer.isDown) {
           this.pointer.justUp = true;
           this.pointer.isDown = false;
@@ -541,11 +571,20 @@
       this._hovered = this._hovered.filter((item) => item !== object);
       return object;
     }
+    _pointForObject(object) {
+      const screen =
+        object && typeof object.inScreenSpace === 'function'
+          ? object.inScreenSpace()
+          : object && typeof object.isScreenSpace === 'function' && object.isScreenSpace();
+      if (screen) return { x: this.pointer.x, y: this.pointer.y };
+      const camera = object && object.scene && object.scene.camera;
+      if (camera && typeof camera.screenToWorld === 'function') {
+        return camera.screenToWorld(this.pointer.x, this.pointer.y);
+      }
+      return { x: this.pointer.worldX, y: this.pointer.worldY };
+    }
     _interactivePoint(object) {
-      const screen = typeof object.isScreenSpace === 'function' && object.isScreenSpace();
-      return screen
-        ? { x: this.pointer.x, y: this.pointer.y }
-        : { x: this.pointer.worldX, y: this.pointer.worldY };
+      return this._pointForObject(object);
     }
     /**
      * True while a scene may receive pointer input: it is running and no
@@ -689,15 +728,18 @@
     _beginDrag() {
       for (let i = this._dragTargets.length - 1; i >= 0; i -= 1) {
         const object = this._dragTargets[i];
-        const screen = typeof object.isScreenSpace === 'function' && object.isScreenSpace();
-        const x = screen ? this.pointer.x : this.pointer.worldX;
-        const y = screen ? this.pointer.y : this.pointer.worldY;
+        const screen =
+          typeof object.inScreenSpace === 'function'
+            ? object.inScreenSpace()
+            : typeof object.isScreenSpace === 'function' && object.isScreenSpace();
+        const point = this._pointForObject(object);
+        const x = point.x;
+        const y = point.y;
         if (this._hitTest(object, x, y)) {
           const opts = object._dragOptions || {};
           const space = object.parent ? object.parent.toLocal(x, y) : { x, y };
           this._dragging = {
             object,
-            screen,
             offsetX: space.x - object.x,
             offsetY: space.y - object.y,
             // Locked axes must hold the position from drag start, not the
@@ -715,10 +757,11 @@
     _dragMove() {
       const drag = this._dragging;
       const opts = drag.options;
-      const px = drag.screen ? this.pointer.x : this.pointer.worldX;
-      const py = drag.screen ? this.pointer.y : this.pointer.worldY;
       const object = drag.object;
-      const space = object.parent ? object.parent.toLocal(px, py) : { x: px, y: py };
+      const point = this._pointForObject(object);
+      const space = object.parent
+        ? object.parent.toLocal(point.x, point.y)
+        : point;
       const x = space.x - drag.offsetX;
       const y = space.y - drag.offsetY;
       if (object.body) {

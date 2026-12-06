@@ -19,6 +19,18 @@ With more than one active scene (`scene.launch`), steps 3–8 run for every runn
 
 Because physics runs after `scene.update`, velocities set in `update()` are applied in the same frame's physics step and are visible in the render that follows. Collision callbacks also fire after `update()`.
 
+## Math helpers
+
+`Chroms.Math` provides scalar utilities including `moveTowards(current, target, maxDelta)` and `normalizeAngle(radians)`. The additional helpers are:
+
+```js
+Chroms.Math.lerpAngle(from, to, t); // shortest arc; radians; result normalized to [0, 2π)
+Chroms.Math.pingPong(value, length); // triangular repeat from 0 to length and back
+Chroms.Math.roundTo(value, decimals); // decimals may be negative to round to tens/hundreds
+```
+
+`pingPong` returns `0` for a non-positive `length`. Interpolation `t` is not clamped, so it can extrapolate.
+
 ## Units and coordinates
 
 | Thing | Unit |
