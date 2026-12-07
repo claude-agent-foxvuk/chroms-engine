@@ -1,4 +1,4 @@
-# Chroms Engine v1.3.0 — documentation
+# Chroms Engine v1.3.1 — documentation
 
 Chroms is a dependency-free 2D engine for the browser. It draws with Canvas 2D, ships as a single `chroms.js`, and keeps gameplay code in `Scene` subclasses.
 
@@ -100,7 +100,7 @@ python -m http.server 8080
 | [Tilemaps](tilemaps.md) | Map format, layers, rendering, solid tiles, dynamic edits |
 | [AI agents](ai-agents.md) | Recommended reading order, invariants, code recipes, validation loop |
 | [Project/version manager](project-manager.md) | CLI: `status`, `versions`, `use`; lockfile, cache, integrity, backups |
-| [Migration and upgrades](migration.md) | 1.0 → 1.1 behavior changes, 1.2 notes and the 1.3.0 upgrade |
+| [Migration and upgrades](migration.md) | 1.0 → 1.1 behavior changes, 1.2 notes and the 1.3.0 / 1.3.1 upgrades |
 
 Russian translation: [`../ru/index.md`](../ru/index.md).
 
@@ -125,6 +125,8 @@ Russian translation: [`../ru/index.md`](../ru/index.md).
 **1.2.0 additions** — multiple active scenes (`scene.launch`, `bringToTop`, `isActive`, `game.getActiveScenes`), collision groups/masks (`setCollisionGroup`, `setCollidesWith`, `setCollisionMatrix`), UI widgets (`add.slider`, `add.progressBar`, `add.toggle`), `add.polygon`, `sprite.setTint`, `object.setInteractive` with pointer events, key chords, `repeatDelay` and color tweens, `storage.export/import`, `musicPause/musicResume`, tilemap object layers, `physics.moveTo`.
 
 **1.3.0 additions** — the official project/version CLI (`chroms status`, `chroms versions`, `chroms use VERSION`) with exact-version lockfiles, cached bundles, SHA-256 integrity checks, backups and rollback; five math helpers (`moveTowards`, `normalizeAngle`, `lerpAngle`, `pingPong`, `roundTo`); and five physics queries (`raycastAll`, `queryCircle`, `overlapCircle`, `overlapRect`, `overlapPoint`). This release also fixes pointer/drag coordinate conversion, Canvas state leaks, unsafe config merges, HTTP asset failures, invalid spritesheets, disabled physics, fast-body/tilemap tunneling and hidden-tab simulation. See the [CLI guide](project-manager.md).
+
+**1.3.1 fixes** — `chroms status` validates unmanaged bundles too (exit `2` on missing/unrecognized/out-of-range `chroms.js`), downloads verify GitHub blob SHA-1 and cache `.sha256` sidecars, `chroms --version` works anywhere; all spatial physics queries share disabled/inactive/destroyed filtering and `{ targets, includeSensors }`; `Joystick`/`Button`/`Slider` reset on modal `blockInput`, `game.pause()` and `setActive(false)` and hit-test through their own scene camera; HTML form fields no longer trigger game keys; `wheelDelta` accumulates per frame; `GameObject.destroy()` cleans up drag registrations; `game.events` `preupdate` fires before scene updates/physics; HUD render errors cannot leak canvas state; `docs/api.json` duplicate `mathHelpers` key removed and runtime coverage enforced by `test/release.js`; Phaser-style `this.scene.start(...)` snippets fixed to `this.start(...)` and the stale pre-1.3.0 "no CCD" note corrected; new `scripts/bump-version.js` and `test/soak.js` (5,400-frame long-session check).
 
 **1.2.3 additions** — project manifests (`chroms.config.json`, `Chroms.loadConfig`, `Chroms.validateConfig`, `game.project`), version range helpers (`Chroms.satisfies`, `Chroms.compareVersions`, `Chroms.isCompatible`) and the fixes listed below.
 
@@ -194,4 +196,4 @@ An engine-version mismatch never blocks the game: `loadConfig` warns, `game.even
 
 ## Version
 
-Current version: **1.3.0**. `Chroms.version` and `Chroms.VERSION` expose it at runtime.
+Current version: **1.3.1**. `Chroms.version` and `Chroms.VERSION` expose it at runtime.

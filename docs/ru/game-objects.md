@@ -115,7 +115,7 @@ const title = this.add.text(400, 60, 'Chroms', {
 });
 
 title.setOrigin(0.5, 0.5);
-title.setText('Chroms v1.3.0');
+title.setText('Chroms v1.3.1');
 ```
 
 | Ключ стиля | По умолчанию |
@@ -218,7 +218,9 @@ this.physics.overlapPair(bullets, enemies, (bullet, enemy) => {
 });
 ```
 
-Методы: `create`, `add`, `addMultiple`, `remove`, `clear`, `getChildren`, `getFirst`, `getLast`, `getRandom`, `countActive`, `contains`, `forEach`, `filter`, `find`, `length`. При добавлении в группу объект убирается из `scene.children`.
+Методы: `create`, `add`, `addMultiple`, `remove`, `clear`, `getChildren`, `getFirst`, `getLast`, `getRandom`, `countActive`, `contains`, `forEach`, `filter`, `find`, `length`. При добавлении в группу объект убирается из `scene.children`. `enablePhysics()` возвращает `Body`, а не сам объект.
+
+Для пулинга возвращайте объект через `child.setActive(false).setVisible(false).setVelocity(0, 0)` и переиспользуйте `group.getFirst(false)` с `setPosition(...)`, `setActive(true)` и `setVisible(true)`. Как и в Phaser 3, один `active = false` отключает обновление, физику и пространственные запросы, но **не** скрывает отрисовку — за видимость отвечает `visible`.
 
 ## UI-виджеты
 
@@ -287,7 +289,7 @@ const button = this.add.button(320, 380, 160, 48, 'ИГРАТЬ', {
   radius: 8,
   fontSize: 18,
   disabled: false,
-  onClick: (button) => this.scene.start('Play'),
+  onClick: (button) => this.start('Play'), // методы управления сценой висят прямо на Scene
   onDown: (button) => {},
   onUp: (button) => {}
 });
@@ -316,6 +318,8 @@ update() {
 ```
 
 `x, y` — **центр** базы. `value` — нормализованный `Vec2` (длина ≤ 1), `magnitude` — `0..1`, `angle` — радианы. Работает с основным указателем.
+
+Все виджеты проверяют попадание указателя через **камеру своей сцены** (или экранные координаты при `setScrollFactor(0)`). Когда модальная сцена выше блокирует ввод (`scene.setBlockInput(true)`), вызван `game.pause()` или виджет деактивирован через `setActive(false)`: `Joystick` сразу сбрасывает `value` в `(0, 0)` и `magnitude` в `0` (вызвав `onChange`), `Button` снимает `pressed`/`hovered`, а `Slider` сбрасывает `dragging` — ввод не «залипает» под диалогом или через паузу.
 
 ## HUD
 

@@ -113,7 +113,8 @@ loading: {
 | --- | --- |
 | `ready` | `game` |
 | `start`, `stop`, `pause`, `resume` | `game` |
-| `preupdate`, `postupdate` | `delta` |
+| `preupdate` | `delta` — before scene updates and physics |
+| `postupdate` | `delta` — after scene updates, physics, global tweens and global timers |
 | `scene-added` | `scene` |
 | `scene-start` | `scene` |
 | `scene-create` | `scene` |
@@ -126,7 +127,11 @@ loading: {
 | `visibility` | `document.hidden` |
 | `resize` | `width`, `height` |
 | `plugin-install` | `name`, `installer` |
-| `error` | `error`, `phase` (`'update'` or `'render'`) |
+| `project-config` | normalized `project` config |
+| `project-warning` | `warnings[]`, `project` |
+| `action-down`, `action-up` | `actionName`, `code` (also on `game.input.events`) |
+| `scene-queued` | `scene` (start requested while assets load) |
+| `error` | `error`, `phase` (`'update'` or `'render'`); pauses the game until `clearError()` + `resume()` |
 | `destroy` | `game` |
 
 ### Scaling
@@ -229,20 +234,21 @@ All factories add the object to the scene except `add.group().create(...)`, whic
 ### Scene navigation and state
 
 ```js
-this.scene.start('Menu', { from: 'game' }, { fade: 300 });
-this.scene.restart();
-this.scene.stop();
-this.scene.pause();
-this.scene.resume();
-this.scene.sleep();
-this.scene.wake();
+this.start('Menu', { from: 'game' }, { fade: 300 });
+this.restart();
+this.stop();
+this.pause();
+this.resume();
+this.sleep();
+this.wake();
 
-this.scene.launch('Hud');       // keep this scene running, add one on top
-this.scene.bringToTop();        // raise this scene in the stack
-this.scene.isActive();          // membership check
+this.launch('Hud');             // keep this scene running, add one on top
+this.bringToTop();              // raise this scene in the stack
+this.sendToBack();              // move this scene behind the others
+this.isActive();                // running (not paused/sleeping/stopped)
 ```
 
-`scene.start`/`restart` go through the game manager, which shuts down and destroys the scene. With `{ fade }`, a colored overlay fades out, the scene switches, and it fades back in.
+Unlike Phaser, scene control methods live directly on `Scene` (`this.start(...)`, not `this.scene.start(...)`). `start`/`restart` go through the game manager, which shuts down and destroys the scene. With `{ fade }`, a colored overlay fades out, the scene switches, and it fades back in.
 
 ### Scene management from the game
 

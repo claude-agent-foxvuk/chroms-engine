@@ -1,6 +1,6 @@
 {
   "name": "Chroms",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "runtime": "browser",
   "inspiration": "API inspired by Phaser 3 (scenes, add factory, groups, tweens, timers, camera); independent Canvas 2D implementation",
   "global": "window.Chroms",
@@ -23,7 +23,16 @@
   },
   "mathHelpers": {
     "namespace": "Chroms.Math",
-    "methods": ["moveTowards(current, target, maxDelta)", "normalizeAngle(radians)", "lerpAngle(from, to, t)", "pingPong(value, length)", "roundTo(value, decimals?)"],
+    "methods": [
+      "clamp(value, min, max)", "clamp01(value)", "lerp(a, b, t)", "inverseLerp(a, b, value)",
+      "map(value, inMin, inMax, outMin, outMax)", "smoothstep(t)",
+      "moveTowards(current, target, maxDelta)", "normalizeAngle(radians)", "lerpAngle(from, to, t)",
+      "pingPong(value, length)", "roundTo(value, decimals?)", "sign(value)", "wrap(value, min, max)",
+      "snap(value, step)", "degToRad(degrees)", "radToDeg(radians)", "angleBetween(x1, y1, x2, y2)",
+      "distanceBetween(x1, y1, x2, y2)", "distanceSq(x1, y1, x2, y2)", "rotate(x, y, radians)",
+      "randomInt(min, max)", "randomFloat(min, max)", "pick(array)", "shuffle(array)",
+      "percent(value, total)"
+    ],
     "notes": ["Angles are radians", "lerpAngle follows the shortest arc and normalizes its result to [0, 2π)", "pingPong returns 0 when length is not positive"]
   },
   "conventions": [
@@ -31,9 +40,19 @@
     "Scene subclasses implement preload/create/update",
     "Physics is AABB only; rotation/origin/scale do not affect bodies",
     "Physics steps after scene.update()",
+    "game.events 'preupdate' fires before scene updates and physics; 'postupdate' fires after physics, global tweens and global timers",
     "Scene switch destroys scene objects, bodies, scene tweens and scene timers",
     "HUD objects use setScrollFactor(0)",
-    "assets must be queued in preload"
+    "Key events targeting HTML input/textarea/select/contentEditable elements are ignored",
+    "assets must be queued in preload",
+    "classes.*.methods is { signature: description } for Game and Scene, and string[] for other classes; subclasses inherit methods from 'extends'"
+  ],
+  "limitations": [
+    "Canvas 2D only: no WebGL renderer, custom shaders or GPU batching.",
+    "AABB physics only: rotated sprites keep their unrotated box and isCircle is cosmetic; no joints. Body.setAllowSleep() is a compatibility no-op.",
+    "One camera per scene; no camera rotation or split-screen.",
+    "No TMX/Tiled importer, UI layout system, scroll views or text-input widgets.",
+    "Widgets and drag use one primary pointer at a time; simultaneous two-thumb widget input is not supported."
   ],
   "projectConfig": {
     "file": "chroms.config.json",
@@ -62,10 +81,11 @@
     "commands": {
       "status": "chroms status [--project PATH]",
       "versions": "chroms versions [--project PATH] [--repo OWNER/REPO]",
-      "use": "chroms use VERSION [--project PATH] [--repo OWNER/REPO] [--force]"
+      "use": "chroms use VERSION [--project PATH] [--repo OWNER/REPO] [--force]",
+      "version": "chroms --version | -v"
     },
-    "exitCodes": { "0": "ok", "1": "usage, I/O or download error", "2": "status mismatch or incompatible version" },
-    "integrity": "SHA-256 recorded in the lock file; previous project bundle backed up in the user cache"
+    "exitCodes": { "0": "ok", "1": "usage, I/O or download error", "2": "missing/unrecognized bundle, lock mismatch or incompatible version (locked or unlocked)" },
+    "integrity": "GitHub blob SHA-1 checked on download; cache verified against a .sha256 sidecar; SHA-256 recorded in the lock file; previous project bundle backed up in the user cache"
   },
   "gameConfig": {
     "width": 800,
@@ -101,8 +121,9 @@
       "properties": [
         "canvas", "ctx", "width", "height", "scaleMode", "pixelRatio", "parent",
         "events", "load", "input", "sound", "physics", "anims", "tweens", "time",
-        "storage", "random", "plugins", "scale",         "scenes", "sceneOrder", "sceneStack", "currentScene",
+        "storage", "random", "plugins", "scale", "scenes", "sceneOrder", "sceneStack", "currentScene",
         "running", "paused", "elapsed", "delta", "fps", "frameCount", "debug",
+        "fixedStep", "maxDelta", "timeScale", "pauseOnHidden", "project", "projectErrors",
         "loadingStyle", "transition", "lastError", "catchErrors", "errorOverlay"
       ],
       "methods": {
@@ -133,12 +154,14 @@
         "render()": "draw one frame manually",
         "screenshot(type?)": "canvas data URL",
         "use(pluginOrName)": "install plugin",
+        "setProjectConfig(data)": "validate and attach chroms.config.json metadata; emits project-config / project-warning",
+        "getProjectConfig()": "normalized project metadata or null",
         "describe()": "machine-readable manifest",
         "step(dt?)": "advance one frame manually in seconds (default fixedStep), outside requestAnimationFrame",
         "clearError()": "dismiss the runtime error overlay",
         "destroy()": "stop and remove canvas"
       },
-      "events": ["ready", "start", "stop", "pause", "resume", "preupdate", "postupdate", "scene-added", "scene-start", "scene-create", "scene-stop", "scene-launch", "scene-bring-to-top", "scene-sent-to-back", "scene-queued", "scene-load-progress", "load-start", "load-progress", "load-complete",         "debug-toggle", "visibility", "resize", "plugin-install", "error", "destroy"]
+      "events": ["ready", "start", "stop", "pause", "resume", "preupdate", "postupdate", "scene-added", "scene-start", "scene-create", "scene-stop", "scene-launch", "scene-bring-to-top", "scene-sent-to-back", "scene-queued", "scene-load-progress", "load-start", "load-progress", "load-complete", "debug-toggle", "visibility", "resize", "plugin-install", "project-config", "project-warning", "action-down", "action-up", "error", "destroy"]
     },
     "Scene": {
       "constructor": "class S extends Chroms.Scene { constructor(){ super('Key') } } or super({ key, updateChildren })",
@@ -192,7 +215,7 @@
         "setPosition(x, y?)", "setX(x)", "setY(y)", "setSize(w, h?)", "setScale(x, y?)",
         "setOrigin(x, y?)", "setAngle(degrees)", "setRotation(radians)", "setAlpha(a)",
         "setVisible(bool)", "setActive(bool)", "setDepth(n)", "setBlendMode(mode)",
-        "setScrollFactor(x, y?)", "setName(name)", "setData(key, value)",
+        "setScrollFactor(x, y?)", "setName(name)", "toLocal(x, y)", "inScreenSpace()", "isScreenSpace()", "setData(key, value)",
         "setData(object)", "getData(key)", "hasData(key)", "incData(key, amount?)",
         "addTo(scene)", "enablePhysics(config?)", "disablePhysics()", "setVelocity(vx, vy)",
         "setVelocityX(vx)", "setVelocityY(vy)", "setAcceleration(x, y)", "setDrag(x, y?)",
@@ -244,7 +267,7 @@
       "extends": "GameObject",
       "config": ["classType", "runChildUpdate", "maxSize", "defaults.setup"],
       "properties": ["children", "length"],
-      "methods": ["create(x, y, w, h, texture?)", "add(child)", "addMultiple(children)", "remove(child, destroyChild?)",         "clear(destroyChildren?)", "getChildren()", "getFirst(aliveOnly?)", "getByName(name)", "getClosest(x, y, aliveOnly?)", "getLast(aliveOnly?)", "getRandom(aliveOnly?)", "countActive(value?)", "contains(child)", "forEach(fn)", "filter(fn)", "find(fn)"]
+      "methods": ["create(x, y, w, h, texture?)", "add(child)", "addMultiple(children)", "remove(child, destroyChild?)", "clear(destroyChildren?)", "getChildren()", "getFirst(aliveOnly?)", "getByName(name)", "getClosest(x, y, aliveOnly?)", "getLast(aliveOnly?)", "getRandom(aliveOnly?)", "countActive(value?)", "contains(child)", "forEach(fn)", "filter(fn)", "find(fn)"]
     },
     "Button": {
       "extends": "GameObject",
@@ -254,9 +277,10 @@
     },
     "Joystick": {
       "extends": "GameObject",
-      "note": "x, y is the center of the base",
-      "properties": ["value (Vec2)", "magnitude", "angle", "radius", "knobRadius", "onChange"],
-      "options": ["radius", "knobRadius", "baseColor", "knobColor", "onChange"]
+      "note": "x, y is the center of the base; blocking input (modal scene / game.pause) or setActive(false) resets value to (0, 0)",
+      "properties": ["value (Vec2)", "magnitude", "angle", "radius", "knobRadius", "activeTouch", "centerX", "centerY", "onChange"],
+      "options": ["radius", "knobRadius", "baseColor", "knobColor", "onChange"],
+      "methods": []
     },
     "Polygon": {
       "extends": "GameObject",
@@ -289,23 +313,26 @@
     "Body": {
       "config": ["width", "height", "offsetX", "offsetY", "velocityX", "velocityY", "accelerationX", "accelerationY", "dragX", "dragY", "maxVelocityX", "maxVelocityY", "gravityX", "gravityY", "bounce", "allowGravity", "immovable", "collideWorldBounds", "isSensor", "isCircle", "collisionGroup", "collidesWith", "enabled"],
       "properties": ["object", "velocity", "acceleration", "drag", "gravity", "bounce", "immovable", "isSensor", "allowGravity", "collideWorldBounds", "enabled", "blocked", "collisionCount", "x", "y", "width", "height", "centerX", "centerY", "right", "bottom", "speed", "onCollide", "onWorldBounds"],
-      "methods": ["setSize(w, h?)", "setOffset(x, y)", "setVelocity(x, y?)", "setVelocityX(x)", "setVelocityY(y)", "addVelocity(x, y?)", "setAcceleration(x, y?)", "setGravityY(y)", "setGravity(x, y?)", "setDrag(x, y?)", "setMaxVelocity(x, y?)", "setBounce(v)", "setImmovable(bool?)", "setCollideWorldBounds(bool?)", "setAllowGravity(bool?)",         "setSensor(bool?)", "setCircle(bool?)", "setCollisionGroup(name)", "setCollidesWith(listOrStar)",
-        "setVelocityFromAngle(degrees, speed?)", "setEnabled(bool?)", "getBounds()", "destroy()"]
+      "methods": ["setSize(w, h?)", "setOffset(x, y)", "setVelocity(x, y?)", "setVelocityX(x)", "setVelocityY(y)", "addVelocity(x, y?)", "setAcceleration(x, y?)", "setGravityY(y)", "setGravity(x, y?)", "setDrag(x, y?)", "setMaxVelocity(x, y?)", "setBounce(v)", "setImmovable(bool?)", "setCollideWorldBounds(bool?)", "setAllowGravity(bool?)", "setSensor(bool?)", "setCircle(bool?)", "setCollisionGroup(name)", "setCollidesWith(listOrStar)",
+        "setVelocityFromAngle(degrees, speed?)", "setEnabled(bool?)", "setAllowSleep()", "getBounds()", "destroy()"],
+      "notes": ["setAllowSleep() is a compatibility no-op: Chroms bodies do not sleep", "setCircle()/isCircle is cosmetic; all bodies use AABB"]
     },
     "PhysicsWorld": {
       "properties": ["gravity (Vec2)", "bounds", "bodies", "colliders", "enabled", "fixedStep", "maxSubSteps", "timeScale", "stats", "events"],
-      "methods": ["setGravity(x, y)", "setBounds(x, y, w, h)", "clearBounds()", "clear()", "add(objectOrBody, config?)", "remove(objectOrBody)", "removeScene(scene)", "addCollider(a, b, callback?, { overlapOnly }?)", "collide(a, b, callback?)", "overlapPair(a, b, callback?)", "removeCollider(handleOrCollider)", "collideNow(a, b, callback?)", "overlap(a, b)", "raycast(x1, y1, x2, y2, { targets, includeSensors }?)", "raycastAll(x1, y1, x2, y2, { targets, includeSensors }?)", "queryRect(x, y, w, h)", "overlapRect(x, y, w, h)", "queryPoint(x, y)", "overlapPoint(x, y)", "queryCircle(x, y, radius, options?)", "overlapCircle(x, y, radius, options?)",         "collideTilemap(object, tilemap, callback?)", "addTilemapCollider(object, tilemap, callback?)",
+      "methods": ["setGravity(x, y)", "setBounds(x, y, w, h)", "clearBounds()", "clear()", "add(objectOrBody, config?)", "remove(objectOrBody)", "removeScene(scene)", "addCollider(a, b, callback?, { overlapOnly }?)", "collide(a, b, callback?)", "overlapPair(a, b, callback?)", "removeCollider(handleOrCollider)", "collideNow(a, b, callback?)", "overlap(a, b)", "raycast(x1, y1, x2, y2, { targets, includeSensors }?)", "raycastAll(x1, y1, x2, y2, { targets, includeSensors }?)", "queryRect(x, y, w, h, options?)", "overlapRect(x, y, w, h, options?)", "queryPoint(x, y, options?)", "overlapPoint(x, y, options?)", "queryCircle(x, y, radius, options?)", "overlapCircle(x, y, radius, options?)", "collideTilemap(object, tilemap, callback?)", "addTilemapCollider(object, tilemap, callback?)",
         "setCollisionMatrix({ group: [groups] } | null)", "moveTo(object, x, y, speed?)", "step(dt, activeScenes?)"],
+      "queryOptions": "{ targets?: object | Body | Group | Array, includeSensors?: boolean }; queries skip disabled bodies and inactive/destroyed objects; raycast/raycastAll default includeSensors=false, rect/point/circle default includeSensors=true",
       "events": ["collision", "world-bounds"]
     },
     "Camera": {
       "properties": ["x", "y", "width", "height", "zoom", "bounds", "followTarget", "lerp", "followOffset", "deadzone", "shakeOffset", "fadeAlpha", "fadeColor", "flashAlpha", "flashColor", "backgroundColor", "visible", "worldView"],
-      "methods": ["setBounds(x, y, w, h | object)", "clearBounds()", "setSize(w, h)", "resize(w, h)",         "setZoom(z)", "zoomTo(z, ms, ease?)", "panTo(x, y, ms, ease?)", "setBackgroundColor(color)", "follow(target, options?)", "startFollow(target, options?)", "stopFollow()", "setLerp(x, y?)", "setFollowOffset(x, y?)", "setDeadzone(w, h)", "centerOn(x, y)", "scrollTo(x, y)", "shake(durationMs, intensityPx?)", "fadeOut(ms, color?, callback?)", "fadeIn(ms, color?, callback?)", "flash(color, ms?)", "screenToWorld(x, y)", "worldToScreen(x, y)"]
+      "methods": ["setBounds(x, y, w, h | object)", "clearBounds()", "setSize(w, h)", "resize(w, h)", "setZoom(z)", "zoomTo(z, ms, ease?)", "panTo(x, y, ms, ease?)", "setBackgroundColor(color)", "follow(target, options?)", "startFollow(target, options?)", "stopFollow()", "setLerp(x, y?)", "setFollowOffset(x, y?)", "setDeadzone(w, h)", "centerOn(x, y)", "scrollTo(x, y)", "shake(durationMs, intensityPx?)", "fadeOut(ms, color?, callback?)", "fadeIn(ms, color?, callback?)", "flash(color, ms?)", "screenToWorld(x, y)", "worldToScreen(x, y)", "update(dt)", "apply(ctx)"]
     },
     "InputManager": {
       "properties": ["keys", "pointer", "pointers", "wheelDelta", "enabled", "gamepads", "events"],
-      "methods": ["isDown(code)", "isJustDown(code)", "isJustUp(code)", "isAnyDown(codes)", "areDown(codes)",         "addAction(name, codes)", "setKeybinding(name, codes)", "addKeyCombo(name, codes)", "keyComboDown(name)", "keyComboJustDown(name)", "actionDown(name)", "actionJustDown(name)", "actionJustUp(name)", "capture(codes)", "releaseCapture(codes)", "enableDrag(object, options?)", "disableDrag(object)", "gamepad(index?)", "gamepadDown(button, padIndex?)", "gamepadAxis(axis, padIndex?)", "update()", "clearFrameState()", "destroy()"],
-      "pointer": ["x", "y", "worldX", "worldY", "isDown", "justDown", "justUp", "downTime", "button"]
+      "methods": ["isDown(code)", "isJustDown(code)", "isJustUp(code)", "isAnyDown(codes)", "areDown(codes)", "addAction(name, codes)", "setKeybinding(name, codes)", "addKeyCombo(name, codes)", "keyComboDown(name)", "keyComboJustDown(name)", "actionDown(name)", "actionJustDown(name)", "actionJustUp(name)", "capture(codes)", "releaseCapture(codes)", "enableDrag(object, options?)", "disableDrag(object)", "addInteractive(object)", "removeInteractive(object)", "sceneAcceptsInput(scene)", "gamepad(index?)", "gamepadDown(button, padIndex?)", "gamepadAxis(axis, padIndex?)", "update()", "clearFrameState()", "destroy()"],
+      "pointer": ["x", "y", "worldX", "worldY", "isDown", "justDown", "justUp", "downTime", "button"],
+      "notes": ["wheelDelta accumulates wheel events within one frame and resets in clearFrameState()", "when the primary touch lifts while another touch remains, primary tracking moves to the remaining touch", "blur releases held keys and emits action-up"]
     },
     "AssetLoader": {
       "properties": ["queue", "images", "audios", "jsonAssets", "texts", "spritesheets", "atlases", "errors", "loaded", "total", "progress", "isLoading"],
@@ -313,7 +340,7 @@
     },
     "SoundManager": {
       "properties": ["masterVolume", "musicVolume", "sfxVolume", "muted", "music", "musicKey", "active", "events"],
-      "methods": ["play(key, { volume, rate, loop, channel } | volumeNumber)",         "musicPlay(key, { volume, fade }?)", "musicPause()", "musicResume()", "isMusicPlaying()", "stopMusic(fadeMs?)", "stop(key)", "stopAll()", "setMasterVolume(v)", "setMusicVolume(v)", "setSfxVolume(v)", "mute(value?)", "toggleMute()", "beep({ frequency, slideTo, duration, type, volume, delay }?)", "unlock()", "update(dt)"]
+      "methods": ["play(key, { volume, rate, loop, channel } | volumeNumber)", "musicPlay(key, { volume, fade }?)", "musicPause()", "musicResume()", "isMusicPlaying()", "stopMusic(fadeMs?)", "stop(key)", "stopAll()", "setMasterVolume(v)", "setMusicVolume(v)", "setSfxVolume(v)", "mute(value?)", "toggleMute()", "beep({ frequency, slideTo, duration, type, volume, delay }?)", "unlock()", "update(dt)"]
     },
     "TweenManager": {
       "properties": ["tweens", "timeScale", "paused", "events"],
@@ -321,7 +348,7 @@
     },
     "Tween": {
       "config": ["targets", "target", "duration", "delay", "ease", "yoyo", "repeat", "repeatDelay", "hold", "from", "paused", "persist", "onStart", "onUpdate", "onYoyo", "onRepeat", "onComplete", "onStop", "property values", "{ from, to } values", "dotted property paths"],
-      "methods": ["pause()", "resume()", "stop()", "restart()", "complete()", "isPlaying()", "getProgress()", "setTimeScale(v)"]
+      "methods": ["pause()", "resume()", "stop()", "restart()", "complete()", "isPlaying()", "getProgress()", "setTimeScale(v)", "update(dt)"]
     },
     "TimerManager": {
       "properties": ["timers", "timeScale", "paused", "events"],
@@ -334,7 +361,7 @@
     },
     "AnimationManager": {
       "properties": ["anims", "events"],
-      "methods": ["create({ key, frames | spritesheet+start/end, frameRate, repeat, yoyo, onComplete, onFrame })", "exists(key)", "get(key)", "getAll()", "remove(key)",         "play(sprite, key, options?)", "stop(sprite) — stops and unregisters", "pauseAll()", "resumeAll()", "stopAll()"],
+      "methods": ["create({ key, frames | spritesheet+start/end, frameRate, repeat, yoyo, onComplete, onFrame })", "exists(key)", "get(key)", "getAll()", "remove(key)", "play(sprite, key, options?)", "stop(sprite) — stops and unregisters", "forget(sprite)", "pauseAll()", "resumeAll()", "stopAll()"],
       "events": ["create", "start", "stop", "pause-all", "resume-all", "stop-all"]
     },
     "Tilemap": {
@@ -368,7 +395,6 @@
       "methods": ["on(event, handler, context?)", "once(event, handler, context?)", "off(event, handler?, context?)", "emit(event, ...args)", "listenerCount(event)", "removeAllListeners(event?)"]
     }
   },
-  "mathHelpers": ["clamp", "clamp01", "lerp", "inverseLerp", "map", "smoothstep", "sign", "wrap", "snap", "degToRad", "radToDeg", "angleBetween", "distanceBetween", "distanceSq", "rotate", "randomInt", "randomFloat", "pick", "shuffle"],
   "easings": ["linear", "sine.in", "sine.out", "sine.inOut", "quad.in", "quad.out", "quad.inOut", "cubic.in", "cubic.out", "cubic.inOut", "quart.in", "quart.out", "quart.inOut", "quint.in", "quint.out", "quint.inOut", "expo.in", "expo.out", "expo.inOut", "circ.in", "circ.out", "circ.inOut", "back.in", "back.out", "back.inOut", "elastic.in", "elastic.out", "elastic.inOut", "bounce.in", "bounce.out", "bounce.inOut"],
   "plugins": {
     "register": "Chroms.registerPlugin(name, installer)",

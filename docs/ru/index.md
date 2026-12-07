@@ -1,4 +1,4 @@
-# Chroms Engine v1.3.0 — документация
+# Chroms Engine v1.3.1 — документация
 
 Chroms — 2D-движок для браузера без зависимостей. Рисует через Canvas 2D, поставляется одним файлом `chroms.js`, а игровая логика живёт в подклассах `Chroms.Scene`.
 
@@ -98,7 +98,7 @@ python -m http.server 8080
 | [Тайлмапы](tilemaps.md) | Формат карты, слои, отрисовка, твёрдые тайлы, динамические изменения |
 | [Для ИИ-агентов](ai-agents.md) | Порядок чтения, инварианты, рецепты, типичные ошибки, проверка |
 | [Менеджер проектов и версий](project-manager.md) | CLI: `status`, `versions`, `use`; lock-файл, кэш, контрольная сумма, резервные копии |
-| [Миграция и обновление](migration.md) | Изменения поведения 1.0 → 1.1, заметки 1.2 и обновление до 1.3.0 |
+| [Миграция и обновление](migration.md) | Изменения поведения 1.0 → 1.1, заметки 1.2 и обновление до 1.3.0 / 1.3.1 |
 
 English (primary): [`../en/index.md`](../en/index.md).
 
@@ -123,6 +123,8 @@ English (primary): [`../en/index.md`](../en/index.md).
 **Новое в 1.2.0** — несколько активных сцен (`scene.launch`, `bringToTop`, `isActive`, `game.getActiveScenes`), слои и маски коллизий (`setCollisionGroup`, `setCollidesWith`, `setCollisionMatrix`), UI-виджеты (`add.slider`, `add.progressBar`, `add.toggle`), `add.polygon`, `sprite.setTint`, `object.setInteractive` с событиями указателя, комбинации клавиш, `repeatDelay` и цветовые твины, `storage.export/import`, `musicPause/musicResume`, объектные слои тайлмапов, `physics.moveTo`.
 
 **Новое в 1.3.0** — официальный CLI менеджера проектов и версий (`chroms status`, `chroms versions`, `chroms use VERSION`): lock-файл с точной версией, кэш bundle, проверка SHA-256, резервная копия и откат; пять математических функций (`moveTowards`, `normalizeAngle`, `lerpAngle`, `pingPong`, `roundTo`) и пять физических запросов (`raycastAll`, `queryCircle`, `overlapCircle`, `overlapRect`, `overlapPoint`). Также исправлены преобразование координат указателя/drag, утечки состояния Canvas, небезопасное слияние конфигов, HTTP-ошибки ассетов, некорректные spritesheet, отключённая физика, проскальзывание быстрых тел/тайлмапов и симуляция в скрытой вкладке. См. [руководство CLI](project-manager.md).
+
+**Исправления в 1.3.1** — `chroms status` проверяет и проекты без lock-файла (код `2` при отсутствующем, нераспознанном или несовместимом `chroms.js`), загрузки сверяются по GitHub blob SHA-1 и `.sha256` в кэше, добавлен `chroms --version`; все пространственные запросы физики единообразно пропускают выключенные/неактивные/уничтоженные тела и принимают `{ targets, includeSensors }`; `Joystick`/`Button`/`Slider` сбрасываются при `blockInput` модальной сцены, `game.pause()` и `setActive(false)` и используют камеру своей сцены; поля ввода HTML больше не перехватываются клавишами игры; `wheelDelta` накапливается за кадр; `GameObject.destroy()` очищает регистрацию drag; `preupdate` вызывается до обновления сцен и физики; ошибка отрисовки HUD не оставляет лишний `ctx.save()`; из `docs/api.json` убран дубль ключа `mathHelpers`, а соответствие манифеста рантайму проверяется в `test/release.js`; исправлены падающие примеры `this.scene.start(...)` в стиле Phaser на `this.start(...)` и устаревшее примечание об отсутствии CCD; добавлены `scripts/bump-version.js` и soak-тест `test/soak.js` на 5 400 кадров.
 
 **Новое в 1.2.3** — манифест проекта (`chroms.config.json`, `Chroms.loadConfig`, `Chroms.validateConfig`, `game.project`), хелперы диапазонов версий (`Chroms.satisfies`, `Chroms.compareVersions`, `Chroms.isCompatible`) и исправления ниже.
 
@@ -188,4 +190,4 @@ result.warnings;   // [] или ['project targets Chroms ^2.0.0 but this build i
 
 Несовпадение версии движка игру не блокирует: `loadConfig` предупреждает, срабатывает `game.events.emit('project-config')`, а ошибки схемы лежат в `game.projectErrors`. Для собственных проверок есть `Chroms.satisfies('1.2.3', '^1.2')`, `Chroms.compareVersions('1.2.0', '1.2.3')` и `Chroms.isCompatible('^1.2.3')`.
 
-Версия: **1.3.0** (`Chroms.version`, `Chroms.VERSION`).
+Версия: **1.3.1** (`Chroms.version`, `Chroms.VERSION`).

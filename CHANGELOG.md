@@ -2,6 +2,57 @@
 
 All notable changes to Chroms. The project follows semantic versioning.
 
+## [1.3.1] — 2026-12-06
+
+A bug-fix and consistency release following the 1.3.0 review. All changes are backward compatible: optional `options` arguments on area/point physics queries, `chroms --version`, and fixes across the CLI, input, widgets, render state and AI manifests.
+
+### Added
+
+- `queryRect`, `overlapRect`, `queryPoint` and `overlapPoint` accept an optional `{ targets, includeSensors }` argument, matching `queryCircle` / `overlapCircle` and `raycast` / `raycastAll`.
+- `chroms --version` / `-v` prints the CLI's bundled engine version without requiring a project.
+- `Chroms.describe()` and `docs/api.json` now expose an explicit `limitations` list (Canvas 2D only, AABB physics, one camera per scene, no TMX/layout/scroll views, single-primary-pointer widgets) and the full `Chroms.Math` helper list.
+- Added `scripts/bump-version.js` (`npm run bump -- X.Y.Z`) — the manifest/version updater referenced by the README — which validates every target pattern before writing and rebuilds `chroms.js`.
+- Added `test/soak.js`: 5,400 headless frames (~90 simulated seconds) with 29 scene restarts, modal overlays, pooled bullets, destroyed interactive/draggable pickups, particles, tweens, timers and animations, asserting zero growth in engine registries, bounded canvas save depth and stable per-frame cost.
+
+### Fixed — CLI
+
+- `chroms status` in a project without `chroms.lock.json` now validates the `chroms.js` on disk: a missing bundle, an unrecognized bundle header, or a bundle outside `chroms.config.json`'s `engine` range exits with code `2` and a recovery hint instead of silently reporting `0`.
+- Downloads from the GitHub Contents API verify the returned git blob SHA-1; cached bundles are checked against a `.sha256` sidecar and re-downloaded automatically if corrupted.
+- `chroms use v1.3.1` normalizes the leading `v`; pre-release tags (such as `v1.4.0-rc.1`) are no longer listed by `chroms versions`, since release bundle banners carry exact `X.Y.Z` versions only.
+
+### Fixed — physics
+
+- `raycastAll`, `queryRect`, `overlapRect`, `queryPoint` and `overlapPoint` now skip disabled bodies and inactive or destroyed objects, matching `queryCircle`. Previously rays and rect/point queries still hit pooled (`setActive(false)`) or disabled bodies.
+- Sensor defaults are preserved: raycasts skip sensors unless `includeSensors: true`; rect, point and circle queries include sensors unless `includeSensors: false`.
+- `raycastAll` with non-finite coordinates returns `[]` instead of producing `NaN` hits. `overlapRect`, `overlapPoint` and `overlapCircle` short-circuit without allocating a filtered array.
+
+### Fixed — input and widgets
+
+- `Joystick` resets `value`, `magnitude` and `activeTouch` (and notifies `onChange`) when a modal scene blocks input (`scene.setBlockInput(true)`), when `game.pause()` is called, or on `setActive(false)`. Previously a character could keep moving under a modal dialog.
+- `Button` clears `pressed`/`hovered` and `Slider` clears `dragging` on input blocking, `game.pause()` and `setActive(false)`. `game.pause()` also ends an active drag immediately, so releasing the pointer during a pause cannot fire a button `click` on resume.
+- `Button`, `Joystick`, `Slider` and `Toggle` hit tests convert screen coordinates through their own scene's camera instead of the shared `pointer.worldX/Y` (which belongs to whichever scene updated last).
+- Keyboard events targeting HTML `input`, `textarea`, `select` or `contentEditable` elements no longer drive game actions or get `preventDefault()`; `keyup` still releases a key held before focus entered a form field. Window `blur` now emits `action-up` for held actions.
+- `wheelDelta` accumulates wheel events within a frame instead of keeping only the last event.
+- Releasing the primary touch while another touch remains on screen hands primary tracking to the remaining touch instead of reporting `pointer.isDown === false`.
+- `GameObject.destroy()` unregisters the object from drag targets and cleanly ends an active drag on it (`onDragEnd` fires once, `isDragged` resets), preventing `_dragTargets` growth across destroyed objects and scene restarts. `Body.setAllowSleep()` is documented as a compatibility no-op.
+
+### Fixed — loop and rendering
+
+- `game.events` `preupdate` now fires before scene updates and physics; previously it fired immediately before `postupdate` after the whole simulation step.
+- `Scene._render()` wraps the HUD pass and camera overlays in an outer `try/finally`, so a throwing screen-space child can no longer leak a `ctx.save()` or `camera.backgroundColor` fill style onto the canvas stack.
+
+### Tooling
+
+- `build.js`, `scripts/bump-version.js` and `test/release.js` normalize CRLF line endings, so a Windows checkout produces the same bundle bytes as Linux and the bump script finds its patterns there. Added `.gitattributes` (`* text=auto eol=lf`) so future checkouts stay LF.
+- Added a GitHub Actions CI workflow that rebuilds the bundle, checks it is byte-identical to `src/*.js`, and runs `npm run check`, `npm test` and `git diff --check` on Ubuntu and Windows for every pull request and push to `main`.
+
+### Docs, manifests and tests
+
+- Removed a duplicate top-level `"mathHelpers"` key in `docs/api.json` that caused `JSON.parse` to discard the 1.3.0 math helper entries; documented `Game.setProjectConfig`/`getProjectConfig`, `GameObject.toLocal`/`inScreenSpace`/`isScreenSpace`, `Body.setAllowSleep`, `AnimationManager.forget`, `InputManager` interactive helpers, missing game events (`project-config`, `project-warning`, `action-down`, `action-up`) and the `api.json` `methods` schema convention.
+- Updated `docs/llms.txt` and English/Russian guides for spatial query options, widget reset behavior, editable-target keyboard handling, drag cleanup, `preupdate` order, `chroms status` exit codes and group pooling (`setActive(false).setVisible(false)`); added an "Upgrading to 1.3.1" section to `migration.md`.
+- Fixed broken Phaser-style `this.scene.start(...)` / `this.scene.restart()` / `this.scene.launch(...)` snippets across `getting-started.md`, `game-and-scenes.md`, `game-objects.md` and `effects-and-camera.md` (scene control methods live directly on `Chroms.Scene`: `this.start(...)`), and removed the stale "No continuous collision detection" limitation left over from before 1.3.0's swept-AABB fix.
+- `test/release.js` now checks bundle freshness against `src/*.js`, all 14 versioned file markers, EN/RU guide parity and doc code blocks for Phaser `this.scene.*` calls, rejects duplicate JSON keys, verifies `project.version` satisfies `project.engine`, and cross-checks every public runtime method and math helper against `docs/api.json` and `Chroms.describe()` instead of hardcoding 1.3.0 method names.
+
 ## [1.3.0] — 2026-12-06
 
 A feature release that adds the official project/version manager CLI and corrects wildcard version-range matching.

@@ -8,6 +8,7 @@
  *   chroms status [--project PATH]
  *   chroms versions [--project PATH] [--repo OWNER/REPO]
  *   chroms use VERSION [--project PATH] [--repo OWNER/REPO] [--force]
+ *   chroms --version
  */
 const fs = require('fs');
 const path = require('path');
@@ -24,6 +25,22 @@ function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
 
+/** Git blob object ID returned by the GitHub Contents API (`data.sha`). */
+function gitBlobSha1(buffer) {
+  return crypto
+    .createHash('sha1')
+    .update('blob ' + buffer.length + '\0', 'utf8')
+    .update(buffer)
+    .digest('hex');
+}
+
+/** Normalize an exact release version ('1.3.1' or 'v1.3.1' -> '1.3.1'); null otherwise. */
+function normalizeVersion(value) {
+  if (typeof value !== 'string') return null;
+  const match = value.trim().match(/^[vV]?(\d+\.\d+\.\d+)$/);
+  return match ? match[1] : null;
+}
+
 function bundleVersion(bundle) {
   const match = bundle.toString('utf8', 0, Math.min(bundle.length, 4096)).match(/Chroms Engine v(\d+\.\d+\.\d+)/);
   return match ? match[1] : null;
@@ -31,11 +48,13 @@ function bundleVersion(bundle) {
 
 function parseArgs(args) {
   const positional = [];
-  const options = { force: false, help: false, project: null, repo: process.env.CHROMS_REPO || DEFAULT_REPO };
+  const options = { force: false, help: false, version: false, project: null, repo: process.env.CHROMS_REPO || DEFAULT_REPO };
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === '--help' || arg === '-h') {
       options.help = true;
+    } else if (arg === '--version' || arg === '-v') {
+      options.version = true;
     } else if (arg === '--force') {
       options.force = true;
     } else if (arg === '--project' || arg === '-p') {
@@ -113,8 +132,12 @@ function getStatus(root, manifest, lock) {
   const integrityMatches = !!(
     lock && bundle && lock.engine.sha256 && sha256(bundle) === lock.engine.sha256
   );
-  const consistent = !lock || (!!bundle && detectedVersion === lockedVersion && integrityMatches);
-  const compatible = !lock || Chroms.satisfies(lockedVersion, manifest.engine);
+  const consistent = lock
+    ? !!(bundle && detectedVersion === lockedVersion && integrityMatches)
+    : !!(bundle && detectedVersion);
+  // Unmanaged projects still have a concrete bundle on disk: check it too.
+  const activeVersion = lockedVersion || detectedVersion;
+  const compatible = !!(activeVersion && Chroms.satisfies(activeVersion, manifest.engine));
   return { manifest, lock, bundle, detectedVersion, lockedVersion, integrityMatches, consistent, compatible };
 }
 
@@ -151,8 +174,10 @@ async function getVersions(repo, fetchImpl) {
   if (!Array.isArray(tags)) throw new Error('Unexpected GitHub tags response');
   const versions = [];
   tags.forEach((tag) => {
-    const name = tag && typeof tag.name === 'string' ? tag.name.replace(/^v/, '') : '';
-    if (Chroms.compareVersions(name, name) === 0 && versions.indexOf(name) === -1) versions.push(name);
+    const name = normalizeVersion(tag && tag.name);
+    // Pre-release tags carry bundles whose banner has no pre-release suffix,
+    // so they cannot pass activation's exact version check.
+    if (name && versions.indexOf(name) === -1) versions.push(name);
   });
   versions.sort((a, b) => Chroms.compareVersions(b, a));
   return versions;
@@ -166,6 +191,13 @@ async function downloadBundle(repo, version, fetchImpl) {
     throw new Error('GitHub did not return the ' + BUNDLE_FILE + ' bundle for v' + version);
   }
   const bundle = Buffer.from(data.content.replace(/\s/g, ''), 'base64');
+  if (
+    typeof data.sha === 'string' &&
+    /^[0-9a-f]{40}$/i.test(data.sha) &&
+    gitBlobSha1(bundle) !== data.sha.toLowerCase()
+  ) {
+    throw new Error('Downloaded ' + BUNDLE_FILE + ' for v' + version + ' failed the GitHub blob SHA-1 integrity check');
+  }
   const actualVersion = bundleVersion(bundle);
   if (actualVersion !== version) {
     throw new Error('Downloaded bundle version mismatch: requested ' + version + ', received ' + (actualVersion || 'unknown'));
@@ -194,8 +226,9 @@ function saveBackup(root, bundle, options) {
   return backup;
 }
 
-async function useVersion(root, manifest, version, options, fetchImpl) {
-  if (Chroms.compareVersions(version, version) !== 0) {
+async function useVersion(root, manifest, requestedVersion, options, fetchImpl) {
+  const version = normalizeVersion(requestedVersion);
+  if (!version) {
     throw new Error('Version must be an exact semantic version, for example 1.3.0');
   }
   if (!options.force && !Chroms.satisfies(version, manifest.engine)) {
@@ -207,12 +240,22 @@ async function useVersion(root, manifest, version, options, fetchImpl) {
   const cachedPath = cachedBundlePath(version, options);
   let bundle = null;
   if (fs.existsSync(cachedPath)) {
-    bundle = fs.readFileSync(cachedPath);
-    if (bundleVersion(bundle) !== version) bundle = null;
+    const candidate = fs.readFileSync(cachedPath);
+    const digestPath = cachedPath + '.sha256';
+    const expectedDigest = fs.existsSync(digestPath)
+      ? fs.readFileSync(digestPath, 'utf8').trim()
+      : null;
+    if (
+      bundleVersion(candidate) === version &&
+      (expectedDigest === null || sha256(candidate) === expectedDigest)
+    ) {
+      bundle = candidate;
+    }
   }
   if (!bundle) {
     bundle = await downloadBundle(options.repo, version, fetchImpl);
     writeAtomic(cachedPath, bundle);
+    writeAtomic(cachedPath + '.sha256', sha256(bundle) + '\n');
   }
 
   const bundlePath = path.join(root, BUNDLE_FILE);
@@ -257,7 +300,8 @@ function printHelp(out) {
     'Usage:\n' +
     '  chroms status [--project PATH]\n' +
     '  chroms versions [--project PATH] [--repo OWNER/REPO]\n' +
-    '  chroms use VERSION [--project PATH] [--repo OWNER/REPO] [--force]\n\n' +
+    '  chroms use VERSION [--project PATH] [--repo OWNER/REPO] [--force]\n' +
+    '  chroms --version\n\n' +
     'A project is identified by chroms.config.json. The selected exact version is\n' +
     'recorded in chroms.lock.json and installed as ./chroms.js.\n');
 }
@@ -271,6 +315,10 @@ async function run(args, dependencies) {
     const { positional, options } = parseArgs(args);
     if (deps.cacheDir) options.cacheDir = deps.cacheDir;
     const command = positional[0] || 'help';
+    if (options.version) {
+      stdout('chroms CLI (engine ' + Chroms.version + ')\n');
+      return 0;
+    }
     if (options.help || command === 'help') {
       printHelp(stdout);
       return 0;
@@ -291,14 +339,29 @@ async function run(args, dependencies) {
       stdout('Bundle version: ' + (state.detectedVersion || 'not found') + '\n');
       if (lock) {
         stdout('Bundle integrity: ' + (state.integrityMatches ? 'ok' : 'MISMATCH') + '\n');
+      }
+      if (state.bundle) {
         stdout('Compatibility: ' + (state.compatible ? 'ok' : 'OUTSIDE ENGINE RANGE') + '\n');
       }
-      if (!state.consistent) {
+      if (!state.bundle) {
+        const restore = state.lockedVersion || 'VERSION';
+        stderr('No ' + BUNDLE_FILE + ' bundle found in ' + root + '. Run "chroms use ' + restore + '" to install one.\n');
+        return 2;
+      }
+      if (lock && !state.consistent) {
         stderr('The lock file and project bundle do not match. Run "chroms use ' + state.lockedVersion + '" to restore the locked bundle.\n');
         return 2;
       }
+      if (!state.detectedVersion) {
+        stderr('Could not detect the Chroms version in ' + BUNDLE_FILE + '. Run "chroms use VERSION" to install an official bundle.\n');
+        return 2;
+      }
       if (!state.compatible) {
-        stderr('The locked engine version is outside ' + manifest.engine + '. Update the range or select a compatible version.\n');
+        const active = state.lockedVersion || state.detectedVersion;
+        stderr(
+          'The ' + (lock ? 'locked' : 'project bundle') + ' engine version ' + active +
+          ' is outside ' + manifest.engine + '. Update the range or run "chroms use VERSION" with a compatible version.\n'
+        );
         return 2;
       }
       return 0;
@@ -340,5 +403,7 @@ module.exports = {
   getStatus,
   getVersions,
   useVersion,
+  normalizeVersion,
+  gitBlobSha1,
   sha256
 };

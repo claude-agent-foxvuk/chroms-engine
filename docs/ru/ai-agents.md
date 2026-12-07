@@ -6,8 +6,8 @@ Chroms проектировался так, чтобы LLM могли писат
 
 1. Этот файл.
 2. [`../llms.txt`](../llms.txt) — компактная карта API.
-3. [`../api.json`](../api.json) — машиночитаемые классы и методы.
-4. В рантайме: `console.log(Chroms.describe())` возвращает тот же манифест.
+3. [`../api.json`](../api.json) — машиночитаемые классы и методы (`classes.*.methods` — объект `{ сигнатура: описание }` у `Game`/`Scene` и массив строк у остальных классов; наследование задано полем `extends`).
+4. В рантайме: `console.log(Chroms.describe())` возвращает манифест движка, включая список `limitations`.
 
 Движок — классический скрипт. Не используйте `import`/`require` в браузерном коде. Всё API в `window.Chroms`. Никакого JSX, TypeScript и сборщика.
 
@@ -47,8 +47,11 @@ Chroms проектировался так, чтобы LLM могли писат
 - Координаты: пиксели, левый верхний угол, `y` вниз.
 - `object.angle` и `setAngle()` — градусы. `Math.atan2` и `Chroms.Math.angleBetween` — радианы.
 - Длительности твинов/таймеров/эффектов камеры — миллисекунды. `update(dt)` — секунды.
-- Физика AABB. Поворот и `setOrigin` не меняют тело. `isCircle` — косметика.
+- Физика AABB. Поворот и `setOrigin` не меняют тело. `isCircle` — косметика; `body.setAllowSleep()` — пустая заглушка.
+- `object.enablePhysics(cfg)` возвращает **`Body`**, а не объект — сначала вызовите `obj.enablePhysics(...)`, затем методы спрайта (`obj.play()`, `obj.setTint()`) на самом `obj`.
+- Методы управления сценой висят прямо на `Scene`: `this.start()`, `this.launch()`, `this.restart()` (НЕ `this.scene.start()`, как в Phaser).
 - Физика шагает **после** `update()`. Коллизии и `body.blocked` появляются после шага.
+- Пространственные запросы (`raycastAll`, `queryRect/Point/Circle`, `overlapRect/Point/Circle`) принимают `{ targets, includeSensors }` и пропускают выключенные, неактивные и уничтоженные тела. Лучи по умолчанию исключают сенсоры; rect/point/circle включают их без `includeSensors: false`.
 - Постоянные коллайдеры регистрируйте один раз в `create`, не в `update`.
 - `physics.collide` расталкивает; `physics.overlapPair` только сообщает; `physics.overlap` — разовый булев запрос.
 - Переключение/рестарт сцены уничтожает объекты, тела, твины и таймеры сцены.
@@ -88,7 +91,8 @@ this.physics.setBounds(0, 0, worldW, worldH);
 this.physics.addCollider(player, platforms);
 this.physics.overlapPair(player, coins, (player, coin) => {});
 this.physics.collideTilemap(player, map);
-this.physics.raycast(x1, y1, x2, y2, { targets });
+this.physics.raycast(x1, y1, x2, y2, { targets, includeSensors: false });
+this.physics.queryCircle(x, y, radius, { targets, includeSensors: true }); // Body[]
 
 // Ввод
 this.input.isDown('KeyA');
@@ -213,11 +217,15 @@ this.time.delayedCall(700, () => burst.destroy());
 | JSON через `file://` | Нужен HTTP |
 | Хранить состояние в объектах сцены после `startScene` | Использовать `game.storage`/глобалы |
 | Использовать таймер сцены после рестарта | Таймеры очищаются; создавать в `create` |
+| Цепочка `.play()` после `enablePhysics()` | `enablePhysics()` возвращает `Body`; вызывайте отдельной строкой |
+| Писать `this.scene.launch(...)` | Используйте `this.launch(...)` прямо на `Chroms.Scene` |
+| Пулинг только через `setActive(false)` | Добавьте `setVisible(false)` — `active=false` само по себе не скрывает объект |
+| Джойстик + кнопка двумя пальцами одновременно | Виджеты используют один основной указатель; нужна своя мультитач-логика |
 
 ## Проверка сгенерированной игры
 
-1. `node --check chroms.js` после сборки исходников (`node build.js`).
-2. `node test/smoke.js` — рендер, физика, твины, таймеры, частицы, группы, тайлмапы, ввод, сохранения.
+1. `npm run check` — синтаксические проверки (после правки `src/*` сначала `node build.js`).
+2. `npm test` — smoke, регрессии движка, CLI, soak на 5 400 кадров и проверка релизных метаданных.
 3. Открыть `index.html` в браузере или через HTTP-сервер и проверить консоль.
 4. Если ассетов нет — убедиться, что у каждого ключа текстуры есть цветной fallback.
 5. Сверить четыре числа: размер холста, спавн игрока, границы мира и границы камеры.

@@ -139,7 +139,7 @@ const title = this.add.text(400, 60, 'Chroms', {
 });
 
 title.setOrigin(0.5, 0.5);
-title.setText('Chroms v1.3.0');
+title.setText('Chroms v1.3.1');
 ```
 
 | Style key | Default |
@@ -269,7 +269,9 @@ this.physics.overlapPair(bullets, enemies, (bullet, enemy) => {
 
 Methods: `create(x, y, w, h, texture)`, `add`, `addMultiple`, `remove(child, destroyChild?)`, `clear(destroyChildren?)`, `getChildren`, `getFirst(aliveOnly?)`, `getLast`, `getRandom`, `countActive(value?)`, `contains`, `forEach`, `filter`, `find`, `length`.
 
-Group children are removed from `scene.children` when added to the group. Set up bodies per child with `enablePhysics()`.
+Group children are removed from `scene.children` when added to the group. Set up bodies per child with `enablePhysics()` (which returns the `Body`, not the child).
+
+For pooling, recycle with `child.setActive(false).setVisible(false).setVelocity(0, 0)` and reuse `group.getFirst(false)` with `setPosition(...)`, `setActive(true)` and `setVisible(true)`. As in Phaser 3, `active = false` alone stops updates, physics and spatial queries but does not hide rendering — `visible` controls drawing.
 
 ## UI widgets
 
@@ -340,7 +342,7 @@ const button = this.add.button(320, 380, 160, 48, 'PLAY', {
   radius: 8,
   fontSize: 18,
   disabled: false,
-  onClick: (button) => this.scene.start('Play'),
+  onClick: (button) => this.start('Play'), // scene control methods live on Scene itself
   onDown: (button) => {},
   onUp: (button) => {}
 });
@@ -369,6 +371,8 @@ update() {
 ```
 
 `x, y` is the **center** of the base. `value` is a normalized `Vec2` clamped to length 1, `magnitude` is `0..1`, `angle` is radians. It uses the primary pointer and works over other world objects.
+
+All widgets hit-test through **their own scene's camera** (or screen space with `setScrollFactor(0)`). When a modal scene above blocks input (`scene.setBlockInput(true)`), `game.pause()` is called, or a widget is deactivated with `setActive(false)`: `Joystick` immediately resets `value` to `(0, 0)` and `magnitude` to `0` (notifying `onChange`), `Button` clears `pressed`/`hovered`, and `Slider` clears `dragging` — so input cannot stay stuck under a dialog or across a pause.
 
 ## Screen-space HUD
 

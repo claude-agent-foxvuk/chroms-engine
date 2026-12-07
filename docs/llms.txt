@@ -1,10 +1,11 @@
-# Chroms Engine v1.3.0 — LLM quick reference
+# Chroms Engine v1.3.1 — LLM quick reference
 
 Chroms is a dependency-free Canvas 2D game engine for browsers. Single file: chroms.js.
 API inspired by Phaser 3 (scenes, add factory, groups, tweens, timers, camera); independent implementation.
 Global: window.Chroms. Classic script: no imports, no JSX, no TypeScript, no bundler.
 Docs: docs/en/index.md (English, primary), docs/ru/index.md (Russian).
-API manifest: docs/api.json. Runtime manifest: Chroms.describe().
+API manifest: docs/api.json (classes.*.methods is {signature: desc} for Game/Scene, string[] for
+other classes; subclasses inherit 'extends'). Runtime manifest: Chroms.describe().
 
 ## Minimal working game
 
@@ -72,9 +73,17 @@ Chroms.satisfies('1.2.3', '^1.2'), Chroms.compareVersions(a, b), Chroms.isCompat
 The 1.3.0 release also hardens config cloning and Canvas state, fixes pointer/drag coordinate conversion and HTTP asset errors, validates spritesheets, handles swept-AABB collisions, and respects pauseOnHidden.
 AssetLoader JSON assets are stored in `loader.jsonAssets`; `loader.json(key, url)` remains the loader method. Collision callbacks still fire once per frame while physics may run several substeps.
 
+## Version 1.3.1 changes
+
+- `queryRect`, `overlapRect`, `queryPoint`, `overlapPoint` accept `{ targets, includeSensors }?`. All spatial queries now skip disabled bodies and inactive/destroyed objects. Sensor defaults: rays exclude sensors unless `includeSensors: true`; rect/point/circle include them unless `includeSensors: false`.
+- `Joystick`, `Button`, `Slider` reset pressed/dragging/joystick values on modal `blockInput`, `game.pause()` and `setActive(false)`. Widget hit tests use their own scene's camera.
+- Key events in HTML `input`/`textarea`/`select`/`contentEditable` are ignored; `blur` emits `action-up`; `wheelDelta` accumulates per frame; lifting the primary touch promotes a remaining touch; `object.destroy()` unregisters drag targets and ends active drag.
+- `game.events` `preupdate` fires before scene updates/physics; `postupdate` after physics and global tweens/timers. HUD draw errors cannot leak canvas `save()` state.
+- CLI: `chroms status` validates unmanaged bundles too (missing/unrecognized/out-of-range -> exit 2); GitHub blob SHA-1 + cache `.sha256` sidecar checks; `chroms use vX.Y.Z` accepted; pre-release tags hidden from `versions`; `chroms --version` added.
+
 ## Official project/version CLI (Node.js 18+)
 
-Run `chroms status`, `chroms versions`, or `chroms use 1.3.0` from a project with chroms.config.json. `--project PATH` selects a project, `--repo OWNER/REPO` selects a GitHub source, and `--force` bypasses only the engine compatibility-range check. Exact active version and bundle SHA-256 are recorded in chroms.lock.json; the selected engine bundle is chroms.js. The previous bundle is backed up in the user cache. See docs/en/project-manager.md and docs/ru/project-manager.md.
+Run `chroms status`, `chroms versions`, or `chroms use 1.3.1` from a project with chroms.config.json (`chroms --version` works anywhere). `--project PATH` selects a project, `--repo OWNER/REPO` selects a GitHub source, and `--force` bypasses only the engine compatibility-range check. Exact active version and bundle SHA-256 are recorded in chroms.lock.json; the selected engine bundle is chroms.js. `status` exits 0 when consistent/compatible, 2 on missing/unrecognized bundle, lock mismatch or incompatible version (locked or unlocked), 1 on usage/I/O/download error. Downloads verify GitHub blob SHA-1; cache entries carry a `.sha256` sidecar and re-download if corrupted. The previous bundle is backed up in the user cache. See docs/en/project-manager.md and docs/ru/project-manager.md.
 
 ## Lifecycle
 
@@ -124,7 +133,8 @@ typeText(s, charsPerSecond), measure(), setOrigin(x,y?).
 x, y, width, height, originX/Y (0), scaleX/Y, angle (deg), alpha, visible, active, depth,
 blendMode, scrollFactorX/Y, body, name, data, events.
 setPosition, setX, setY, setSize, setScale, setOrigin, setAngle, setRotation, setAlpha,
-setVisible, setActive, setDepth, setBlendMode, setScrollFactor, setName, setData, getData,
+setVisible, setActive, setDepth, setBlendMode, setScrollFactor, setName, setData, getData, hasData,
+toLocal(x, y), inScreenSpace(), isScreenSpace(),
 incData, addTo, enablePhysics, disablePhysics, setVelocity, setVelocityX/Y, setAcceleration,
 setDrag, setBounce, setGravityY, setImmovable, setMaxVelocity, setCollideWorldBounds,
 setDraggable, setInteractive({ onClick, onHover, onOut, onDown, onUp, hitArea }),
@@ -137,21 +147,32 @@ Sprite tint: setTint(color), clearTint().
 
 object.enablePhysics({ width, height, offsetX, offsetY, velocityX/Y, accelerationX/Y,
 dragX/Y, maxVelocityX/Y, gravityX/Y, bounce, allowGravity, immovable, collideWorldBounds,
-isSensor, isCircle, enabled }) -> Body
+isSensor, isCircle, collisionGroup, collidesWith, enabled }) -> Body
+NOTE: enablePhysics() returns the Body, not the GameObject. Call obj.enablePhysics(...) first,
+then obj.play()/setTint()/setPosition() on obj (or use obj.body.* for body methods).
 
 Body: velocity (Vec2), acceleration, drag, gravity, bounce, immovable, isSensor,
 collideWorldBounds, blocked {up,down,left,right}, onCollide(other, self), onWorldBounds.
-Methods: setSize, setOffset, setVelocity, setVelocityX/Y, setAcceleration, setGravityY,
-setDrag, setMaxVelocity, setBounce, setImmovable, setCollideWorldBounds, setSensor,
-setEnabled, getBounds, destroy.
+Methods: setSize, setOffset, setVelocity, setVelocityX/Y, addVelocity, setAcceleration, setGravityY,
+setGravity, setDrag, setMaxVelocity, setBounce, setImmovable, setCollideWorldBounds, setAllowGravity,
+setSensor, setCircle (cosmetic), setCollisionGroup, setCollidesWith, setVelocityFromAngle(deg, speed),
+setEnabled, setAllowSleep (compatibility no-op; bodies never sleep), getBounds, destroy.
 
 World: scene.physics = game.physics (shared).
 setGravity(x,y), setBounds(x,y,w,h), clearBounds(), add(body, config), remove(bodyOrObject),
 addCollider(a,b,cb?,{overlapOnly}), collide(a,b,cb?), overlapPair(a,b,cb?),
 removeCollider(handle), collideNow(a,b,cb?), overlap(a,b) -> bool,
-raycast(x1,y1,x2,y2,{targets,includeSensors}) -> {object,body,x,y,distance,normalX,normalY}|null,
-queryRect(x,y,w,h) -> Body[], queryPoint(x,y) -> Body[],
+raycast(x1,y1,x2,y2,options?) -> {object,body,x,y,distance,normalX,normalY}|null,
+raycastAll(x1,y1,x2,y2,options?) -> hits[] sorted nearest first,
+queryRect(x,y,w,h,options?) -> Body[], overlapRect(x,y,w,h,options?) -> bool,
+queryPoint(x,y,options?) -> Body[], overlapPoint(x,y,options?) -> bool,
+queryCircle(x,y,radius,options?) -> Body[] (exact circle vs AABB distance),
+overlapCircle(x,y,radius,options?) -> bool,
 collideTilemap(object,map,cb?), addTilemapCollider(object,map,cb?).
+Query options: { targets?: object|Body|Group|Array, includeSensors?: boolean }.
+All spatial queries skip disabled bodies and inactive/destroyed objects.
+Sensor defaults: raycast/raycastAll exclude sensors unless includeSensors:true;
+rect/point/circle queries include sensors unless includeSensors:false.
 a/b accept object, Body, Group, array, or plain {x,y,width,height} for queries.
 Callbacks: (objectA, objectB). Events: world 'collision','world-bounds'; object 'collide','overlap'.
 Layers: body.setCollisionGroup('player'), body.setCollidesWith(['enemy'] | '*'),
@@ -165,14 +186,20 @@ input.isDown(code), isJustDown, isJustUp, isAnyDown(codes), areDown(codes).
 input.addAction(name, codes), setKeybinding, actionDown, actionJustDown, actionJustUp.
 input.capture(codes), releaseCapture(codes).
 input.pointer { x, y, worldX, worldY, isDown, justDown, justUp, downTime }.
-input.pointers Map, input.wheelDelta.
+input.pointers Map, input.wheelDelta (accumulated within a frame, reset after frame).
 input.enableDrag(object, { dragX, dragY, onDragStart, onDrag, onDragEnd }),
 disableDrag(object). object.setDraggable(bool, opts).
+object.destroy() automatically unregisters interactive + drag state and ends an active drag.
+Key events targeting HTML input/textarea/select/contentEditable are ignored (no preventDefault);
+blur releases held keys/pointers/drag and emits action-up. Lifting the primary touch while
+another touch remains hands primary pointer tracking to the remaining touch.
 input.gamepad(i), gamepadDown(button, padIndex?), gamepadAxis(axis, padIndex?).
 input.addKeyCombo(name, codes), keyComboDown(name), keyComboJustDown(name).
 Codes are KeyboardEvent.code: KeyA, Digit1, ArrowLeft, Space, Escape, ShiftLeft, F1.
 object.setInteractive({ onClick, onHover, onOut, onDown, onUp }) emits pointer events;
 object.isHovered is kept in sync. input.pointer.button is the last mouse button.
+Widgets (Button/Joystick/Slider/Toggle) use their own scene's camera and one primary pointer;
+Joystick/Button/Slider reset pressed/dragging/value on blockInput, game.pause() and setActive(false).
 
 ## Tweens
 
@@ -185,7 +212,8 @@ scene.tweens.add({
   yoyo: false, repeat: 0,               // -1 = forever
   repeatDelay: 0,                       // pause between repeats (ms)
   hold: 0, paused: false, persist: false,
-  onStart(tween), onUpdate(tween, eased), onYoyo(tween), onRepeat(tween, count), onComplete(tween)
+  onStart(tween), onUpdate(tween, eased), onYoyo(tween), onRepeat(tween, count), onComplete(tween),
+  onStop(tween)                    // stop() calls onStop, NOT onComplete
 })
 Eases: linear, sine/quad/cubic/quart/quint/expo/circ/back/elastic/bounce . in|out|inOut.
 Handles: pause, resume, stop, restart, complete, isPlaying, getProgress, setTimeScale.
@@ -280,10 +308,17 @@ setPixelArt(bool), toggleFullscreen(), describe(), destroy().
 game.step(dt?) advances one frame by hand (seconds, default fixedStep) - no rAF needed.
 Errors from update()/render() are caught and drawn on the canvas: game.lastError,
 game.clearError(), game.events.on('error', (err, phase)), catchErrors: false rethrows.
-The caught error pauses the game; call game.resume() after fixing.
+The caught error pauses the game; call game.clearError() and game.resume() after fixing.
+Frame order: game 'preupdate' -> scene time/tweens/fixedUpdate/update/children/camera/postupdate
+-> physics.step -> game.tweens / game.time -> game 'postupdate' -> render -> input.clearFrameState().
+game.pause() ends active drag and resets pressed/dragging/joystick widget state immediately.
+Scene control methods live directly on Scene: this.start/restart/launch/stop/pause/resume/sleep/wake
+(NOT this.scene.launch as in Phaser).
 Game events: ready, start, stop, pause, resume, preupdate, postupdate, scene-added,
-scene-start, scene-create, scene-stop, scene-load-progress, load-start/progress/complete,
-debug-toggle, visibility, resize, plugin-install, destroy.
+scene-start, scene-create, scene-stop, scene-launch, scene-bring-to-top, scene-sent-to-back,
+scene-queued, scene-load-progress, load-start/progress/complete,
+debug-toggle, visibility, resize, plugin-install, project-config, project-warning,
+action-down, action-up, error, destroy.
 
 ## Groups / containers
 
@@ -291,6 +326,9 @@ Group: create(x,y,w,h,texture), add, addMultiple, remove(child,destroy?), clear(
 getChildren, getFirst(aliveOnly?), getByName(name), getClosest(x, y, aliveOnly?), getLast,
 getRandom, countActive, contains, forEach, filter, find, length.
 Children are world-space and removed from scene.children.
+Pooling: recycle with child.setActive(false).setVisible(false).setVelocity(0, 0) and reuse via
+group.getFirst(false) -> setPosition/setActive(true)/setVisible(true). active=false alone stops
+update/physics/queries but, as in Phaser 3, does not hide rendering (visible controls drawing).
 Container: add, addMultiple, remove(child,destroy?), removeAll(destroy?), getChildren,
 getFirst, getByName, length. Children are local; inherit transform; no physics.
 
@@ -309,8 +347,10 @@ physics.addTilemapCollider(obj,map,cb?) once.
 
 ## Math / utils
 
-Chroms.Math: clamp, clamp01, lerp, inverseLerp, map, smoothstep, sign, wrap, snap, degToRad,
-radToDeg, angleBetween, distanceBetween, distanceSq, rotate, randomInt, randomFloat, pick, shuffle.
+Chroms.Math: clamp, clamp01, lerp, inverseLerp, map, smoothstep, moveTowards, normalizeAngle,
+lerpAngle, pingPong, roundTo(value, decimals?), sign, wrap, snap, degToRad,
+radToDeg, angleBetween, distanceBetween, distanceSq, rotate, randomInt, randomFloat, pick,
+shuffle, percent(value, total).
 Chroms.Vec2, Chroms.Random(seed), Chroms.Ease, Chroms.resolveEase(name), Chroms.EventEmitter,
 Chroms.SaveManager, Chroms.utils.{uid,clone,deepMerge,isObject}.
 
@@ -326,6 +366,10 @@ Chroms.SaveManager, Chroms.utils.{uid,clone,deepMerge,isObject}.
 - Loading JSON from file://.
 - Storing state on scene objects across startScene (destroyed).
 - Using a scene timer after restart (cleared).
+- Chaining sprite methods after enablePhysics() (it returns Body, not the sprite).
+- Writing this.scene.launch() (use this.launch() directly on Chroms.Scene).
+- Expecting setActive(false) alone to hide a pooled object (also call setVisible(false)).
+- Expecting Body.setAllowSleep() or setCircle() to change physics (no-op / cosmetic).
 
 ## Suggested AI workflow
 

@@ -283,7 +283,7 @@ this.camera.zoomTo(1.6, 600, 'sine.inOut');
 
 // Cut to black, then back
 this.camera.fadeOut(400, '#000000', () => {
-  this.scene.start('Next');
+  this.start('Next');
 });
 this.camera.fadeIn(400);
 ```

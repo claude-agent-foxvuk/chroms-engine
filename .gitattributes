@@ -1,0 +1,2 @@
+# Keep every text checkout LF so chroms.js builds to the same bytes everywhere.
+* text=auto eol=lf

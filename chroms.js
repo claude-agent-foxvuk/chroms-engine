@@ -1,7 +1,7 @@
-/*! Chroms Engine v1.3.0 | docs: docs/en/index.md / docs/ru/index.md */
+/*! Chroms Engine v1.3.1 | docs: docs/en/index.md / docs/ru/index.md */
 /* ---- 00-core.js ---- */
 /**
- * Chroms Engine v1.3.0
+ * Chroms Engine v1.3.1
  * A modular 2D game engine for the browser, designed for humans and AI agents.
  * The API is inspired by Phaser 3: Scene subclasses, an `add` factory, groups,
  * tweens, timers and a camera, reimplemented for Canvas 2D with no dependencies.
@@ -12,7 +12,7 @@
 (function (global) {
   'use strict';
 
-  const VERSION = '1.3.0';
+  const VERSION = '1.3.1';
   let _uid = 0;
 
   function uid(prefix) {
@@ -1292,6 +1292,14 @@
     }
   }
 
+  /** True when keyboard events belong to a form field or editable element. */
+  function isEditableTarget(target) {
+    if (!target) return false;
+    const tag = target.tagName || target.nodeName;
+    if (typeof tag === 'string' && /^(INPUT|TEXTAREA|SELECT)$/i.test(tag)) return true;
+    return !!target.isContentEditable;
+  }
+
   /**
    * Keyboard + pointer + gamepad input. Frame state (`justDown` / `justUp`)
    * is cleared automatically at the end of every game loop.
@@ -1336,7 +1344,7 @@
       };
 
       on(global, 'keydown', (e) => {
-        if (!this.enabled) return;
+        if (!this.enabled || isEditableTarget(e.target)) return;
         if (this.capturedCodes.has(e.code)) e.preventDefault();
         if (!this.keys[e.code]) {
           this.justPressed[e.code] = true;
@@ -1346,7 +1354,9 @@
       });
       on(global, 'keyup', (e) => {
         if (!this.enabled) return;
-        if (this.capturedCodes.has(e.code)) e.preventDefault();
+        // Still release a key that was held before focus moved into a form
+        // field, but never block typing in editable elements.
+        if (!isEditableTarget(e.target) && this.capturedCodes.has(e.code)) e.preventDefault();
         if (this.keys[e.code]) {
           this.justReleased[e.code] = true;
           this._emitAction(e.code, 'up');
@@ -1356,6 +1366,9 @@
       on(global, 'blur', () => {
         // A tab switch can swallow the keyup/pointerup events; drop the held
         // state so keys, drags and justDown cannot stick.
+        Object.keys(this.keys).forEach((code) => {
+          if (this.keys[code]) this._emitAction(code, 'up');
+        });
         this.keys = {};
         this.justPressed = {};
         this.justReleased = {};
@@ -1402,18 +1415,37 @@
           if (this.pointers.has(e.pointerId)) this.pointers.delete(e.pointerId);
           if (e.pointerId !== this._primaryPointerId) return;
         }
+        if (this._dragging) this._endDrag();
+        if (e) {
+          // Another finger is still on the screen: hand primary tracking to
+          // the most recent remaining touch instead of reporting all-up.
+          let nextId = null;
+          let nextPoint = null;
+          this.pointers.forEach((point, id) => {
+            if (point.isDown !== false) {
+              nextId = id;
+              nextPoint = point;
+            }
+          });
+          if (nextId !== null) {
+            this._primaryPointerId = nextId;
+            this.pointer.x = nextPoint.x;
+            this.pointer.y = nextPoint.y;
+            this.pointer.isDown = true;
+            return;
+          }
+        }
         this._primaryPointerId = null;
         if (this.pointer.isDown) {
           this.pointer.justUp = true;
           this.pointer.isDown = false;
         }
-        if (this._dragging) this._endDrag();
       };
       on(global, 'pointerup', releasePointer);
       on(global, 'pointercancel', releasePointer);
       on(canvas, 'wheel', (e) => {
         if (!this.enabled) return;
-        this.wheelDelta = e.deltaY;
+        this.wheelDelta += e.deltaY;
       });
       on(canvas, 'contextmenu', (e) => e.preventDefault());
     }
@@ -1660,7 +1692,7 @@
     }
     disableDrag(object) {
       this._dragTargets = this._dragTargets.filter((item) => item !== object);
-      if (this._dragging && this._dragging.object === object) this._dragging = null;
+      if (this._dragging && this._dragging.object === object) this._endDrag();
       return this;
     }
     _hitTest(object, x, y) {
@@ -2194,6 +2226,7 @@
       this.enabled = !!value;
       return this;
     }
+    /** Compatibility no-op for Phaser-style code: Chroms bodies do not sleep. */
     setAllowSleep() {
       return this;
     }
@@ -2560,23 +2593,46 @@
       return { time: entry, axis: xEntry > yEntry ? 'x' : 'y' };
     }
 
+    /**
+     * Shared target resolution for one-shot spatial queries. Raycasts skip
+     * sensors unless `includeSensors: true`; area/point queries include sensors
+     * unless `includeSensors: false` is passed explicitly.
+     */
+    _queryContext(options, defaultIncludeSensors) {
+      const opts = options || {};
+      const includeSensors =
+        opts.includeSensors === undefined ? defaultIncludeSensors : !!opts.includeSensors;
+      return {
+        bodies: opts.targets ? this._bodiesOf(opts.targets) : this.bodies,
+        includeSensors
+      };
+    }
+    _isQueryable(body, includeSensors) {
+      return !!(
+        body &&
+        body.enabled !== false &&
+        body.active !== false &&
+        (!body.object || (body.object.active !== false && !body.object.destroyed)) &&
+        (includeSensors || !body.isSensor)
+      );
+    }
+
     /** Cast a ray and return the nearest hit, or null. */
     raycast(x1, y1, x2, y2, options) {
       return this.raycastAll(x1, y1, x2, y2, options)[0] || null;
     }
     /** Cast a ray and return every hit sorted from nearest to farthest. */
     raycastAll(x1, y1, x2, y2, options) {
-      const opts = options || {};
       const dx = x2 - x1;
       const dy = y2 - y1;
       const length = Math.hypot(dx, dy);
-      if (length === 0) return [];
+      if (!Number.isFinite(length) || length === 0) return [];
       const dirX = dx / length;
       const dirY = dy / length;
-      const targets = opts.targets ? this._bodiesOf(opts.targets) : this.bodies;
+      const query = this._queryContext(options, false);
       const hits = [];
-      targets.forEach((body) => {
-        if (!body.enabled || (body.isSensor && !opts.includeSensors)) return;
+      query.bodies.forEach((body) => {
+        if (!this._isQueryable(body, query.includeSensors)) return;
         const rect = { x: body.x, y: body.y, width: body.width, height: body.height };
         const hit = this._rayVsRect(x1, y1, dirX, dirY, length, rect);
         if (hit) {
@@ -2631,45 +2687,69 @@
       return { distance: tmin, normalX, normalY };
     }
 
-    queryRect(x, y, width, height) {
-      const rect = { x, y, width, height };
-      return this.bodies.filter((body) => {
-        return (
-          body.x < rect.x + rect.width &&
-          body.x + body.width > rect.x &&
-          body.y < rect.y + rect.height &&
-          body.y + body.height > rect.y
-        );
-      });
-    }
-    overlapRect(x, y, width, height) {
-      return this.queryRect(x, y, width, height).length > 0;
-    }
-    queryPoint(x, y) {
-      return this.bodies.filter(
-        (body) => x >= body.x && x <= body.x + body.width && y >= body.y && y <= body.y + body.height
+    _rectHits(body, x, y, width, height) {
+      return (
+        body.x < x + width &&
+        body.x + body.width > x &&
+        body.y < y + height &&
+        body.y + body.height > y
       );
     }
-    overlapPoint(x, y) {
-      return this.queryPoint(x, y).length > 0;
+    queryRect(x, y, width, height, options) {
+      const query = this._queryContext(options, true);
+      return query.bodies.filter(
+        (body) =>
+          this._isQueryable(body, query.includeSensors) && this._rectHits(body, x, y, width, height)
+      );
+    }
+    overlapRect(x, y, width, height, options) {
+      const query = this._queryContext(options, true);
+      return query.bodies.some(
+        (body) =>
+          this._isQueryable(body, query.includeSensors) && this._rectHits(body, x, y, width, height)
+      );
+    }
+    _pointHits(body, x, y) {
+      return x >= body.x && x <= body.x + body.width && y >= body.y && y <= body.y + body.height;
+    }
+    queryPoint(x, y, options) {
+      const query = this._queryContext(options, true);
+      return query.bodies.filter(
+        (body) => this._isQueryable(body, query.includeSensors) && this._pointHits(body, x, y)
+      );
+    }
+    overlapPoint(x, y, options) {
+      const query = this._queryContext(options, true);
+      return query.bodies.some(
+        (body) => this._isQueryable(body, query.includeSensors) && this._pointHits(body, x, y)
+      );
+    }
+    _circleHits(body, x, y, radiusSq) {
+      const nearestX = Math.max(body.x, Math.min(x, body.x + body.width));
+      const nearestY = Math.max(body.y, Math.min(y, body.y + body.height));
+      return MathUtils.distanceSq(x, y, nearestX, nearestY) <= radiusSq;
     }
     /** Bodies whose AABB intersects a circle. Optional targets may be bodies, objects, groups or arrays. */
     queryCircle(x, y, radius, options) {
       const r = Number(radius);
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r) || r < 0) return [];
-      const opts = options || {};
-      const targets = opts.targets ? this._bodiesOf(opts.targets) : this.bodies;
+      const query = this._queryContext(options, true);
       const radiusSq = r * r;
-      return targets.filter((body) => {
-        if (!body || body.enabled === false || body.active === false || (body.object && body.object.active === false)) return false;
-        const nearestX = Math.max(body.x, Math.min(x, body.x + body.width));
-        const nearestY = Math.max(body.y, Math.min(y, body.y + body.height));
-        return MathUtils.distanceSq(x, y, nearestX, nearestY) <= radiusSq;
-      });
+      return query.bodies.filter(
+        (body) =>
+          this._isQueryable(body, query.includeSensors) && this._circleHits(body, x, y, radiusSq)
+      );
     }
     /** True when at least one active body intersects the circle. */
     overlapCircle(x, y, radius, options) {
-      return this.queryCircle(x, y, radius, options).length > 0;
+      const r = Number(radius);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r) || r < 0) return false;
+      const query = this._queryContext(options, true);
+      const radiusSq = r * r;
+      return query.bodies.some(
+        (body) =>
+          this._isQueryable(body, query.includeSensors) && this._circleHits(body, x, y, radiusSq)
+      );
     }
 
     /** True when this body/tile pair was already reported during the current step. */
@@ -3086,6 +3166,16 @@
     ctx.closePath();
   }
 
+  /** Pointer position in the owning scene's space (screen or its own camera). */
+  function widgetPointerPoint(object, input, pointer) {
+    if (input && typeof input._pointForObject === 'function') return input._pointForObject(object);
+    const screen = object.inScreenSpace();
+    return {
+      x: screen ? pointer.x : pointer.worldX,
+      y: screen ? pointer.y : pointer.worldY
+    };
+  }
+
   /**
    * Base class for everything drawn in a scene. Transform origin is the
    * top-left corner by default; `setOrigin()` changes that.
@@ -3422,7 +3512,10 @@
       if (this.destroyed) return this;
       this.destroyed = true;
       this.active = false;
-      if (this.scene && this.scene.input) this.scene.input.removeInteractive(this);
+      if (this.scene && this.scene.input) {
+        this.scene.input.removeInteractive(this);
+        this.scene.input.disableDrag(this);
+      }
       this.events.emit('destroy', this, fromScene);
       if (this.body) {
         this.body.destroy();
@@ -4348,17 +4441,32 @@
       }
       return this;
     }
+    setActive(value) {
+      super.setActive(value);
+      if (!this.active) {
+        this.hovered = false;
+        this.pressed = false;
+      }
+      return this;
+    }
     _containsPointer(pointer) {
       if (!this.scene || !this.scene.input) return false;
       if (!this.scene.input.sceneAcceptsInput(this.scene)) return false;
-      const px = this.inScreenSpace() ? pointer.x : pointer.worldX;
-      const py = this.inScreenSpace() ? pointer.y : pointer.worldY;
-      const local = this.toLocal(px, py);
+      const point = widgetPointerPoint(this, this.scene.input, pointer);
+      const local = this.toLocal(point.x, point.y);
       return local.x >= 0 && local.x <= this.width && local.y >= 0 && local.y <= this.height;
+    }
+    _onInputBlocked() {
+      this.hovered = false;
+      this.pressed = false;
     }
     update(dt) {
       if (!this.scene) return;
       const input = this.scene.input;
+      if (!input.sceneAcceptsInput(this.scene)) {
+        this._onInputBlocked();
+        return;
+      }
       const pointer = input.pointer;
       const inside = this.enabled && this._containsPointer(pointer);
       this.hovered = inside;
@@ -4421,17 +4529,31 @@
     get centerY() {
       return this.y + this.radius;
     }
+    _releaseTouch() {
+      const wasActive = this.activeTouch || this.magnitude !== 0;
+      this.activeTouch = false;
+      this.value.set(0, 0);
+      this.magnitude = 0;
+      if (wasActive && this.onChange) this.onChange(this.value, this);
+    }
+    _onInputBlocked() {
+      this._releaseTouch();
+    }
+    setActive(value) {
+      super.setActive(value);
+      if (!this.active) this._releaseTouch();
+      return this;
+    }
     update(dt) {
       if (!this.scene) return;
       const input = this.scene.input;
       if (!input.sceneAcceptsInput(this.scene)) {
-        this.activeTouch = false;
+        this._onInputBlocked();
         return;
       }
       const pointer = input.pointer;
-      const px = this.inScreenSpace() ? pointer.x : pointer.worldX;
-      const py = this.inScreenSpace() ? pointer.y : pointer.worldY;
-      const local = this.toLocal(px, py);
+      const point = widgetPointerPoint(this, input, pointer);
+      const local = this.toLocal(point.x, point.y);
       const dx = local.x - this.radius;
       const dy = local.y - this.radius;
       const distance = Math.hypot(dx, dy);
@@ -4521,10 +4643,17 @@
       if (this.disabled) this.dragging = false;
       return this;
     }
+    _onInputBlocked() {
+      this.dragging = false;
+    }
+    setActive(value) {
+      super.setActive(value);
+      if (!this.active) this.dragging = false;
+      return this;
+    }
     _pointerPoint(pointer) {
-      const px = this.inScreenSpace() ? pointer.x : pointer.worldX;
-      const py = this.inScreenSpace() ? pointer.y : pointer.worldY;
-      return this.toLocal(px, py);
+      const point = widgetPointerPoint(this, this.scene && this.scene.input, pointer);
+      return this.toLocal(point.x, point.y);
     }
     _contains(point) {
       const pad = this.knobRadius;
@@ -4536,7 +4665,11 @@
       );
     }
     update(dt) {
-      if (!this.scene || this.disabled) return;
+      if (!this.scene) return;
+      if (this.disabled) {
+        this.dragging = false;
+        return;
+      }
       const input = this.scene.input;
       if (!input.sceneAcceptsInput(this.scene)) {
         this.dragging = false;
@@ -4655,9 +4788,8 @@
     _contains(pointer) {
       if (!this.scene || !this.scene.input) return false;
       if (!this.scene.input.sceneAcceptsInput(this.scene)) return false;
-      const px = this.inScreenSpace() ? pointer.x : pointer.worldX;
-      const py = this.inScreenSpace() ? pointer.y : pointer.worldY;
-      const local = this.toLocal(px, py);
+      const point = widgetPointerPoint(this, this.scene.input, pointer);
+      const local = this.toLocal(point.x, point.y);
       return local.x >= 0 && local.x <= this.width && local.y >= 0 && local.y <= this.height;
     }
     update(dt) {
@@ -6411,22 +6543,29 @@
           ctx.fillStyle = camera.backgroundColor;
           ctx.fillRect(0, 0, camera.width, camera.height);
         }
-        camera.apply(ctx);
-        this.events.emit('prerender', ctx);
+        ctx.save();
+        try {
+          camera.apply(ctx);
+          this.events.emit('prerender', ctx);
+          objects.forEach((child) => {
+            if (child.destroyed || child.visible === false || child.isScreenSpace()) return;
+            child.render(ctx);
+          });
+          this.events.emit('render', ctx);
+        } finally {
+          // A throwing world child must not leave the camera transform on the stack.
+          ctx.restore();
+        }
+        // HUD children and camera overlays share the outer save/restore so a
+        // throwing screen-space child cannot leak canvas state either.
         objects.forEach((child) => {
-          if (child.destroyed || child.visible === false || child.isScreenSpace()) return;
+          if (child.destroyed || child.visible === false || !child.isScreenSpace()) return;
           child.render(ctx);
         });
-        this.events.emit('render', ctx);
+        camera._drawOverlays(ctx);
       } finally {
-        // A throwing child must not leave the camera transform on the stack.
         ctx.restore();
       }
-      objects.forEach((child) => {
-        if (child.destroyed || child.visible === false || !child.isScreenSpace()) return;
-        child.render(ctx);
-      });
-      camera._drawOverlays(ctx);
     }
   }
 
@@ -6874,6 +7013,19 @@
     }
     pause() {
       this.paused = true;
+      // Paused scenes do not run update(); drop pressed/dragging widget state
+      // now so releasing the pointer during the pause cannot fire a click on resume.
+      if (this.input && this.input._dragging) this.input._endDrag();
+      const releaseWidgets = (list) => {
+        (list || []).forEach((child) => {
+          if (!child) return;
+          if (typeof child._onInputBlocked === 'function') child._onInputBlocked();
+          if (child instanceof Container && Array.isArray(child.children)) {
+            releaseWidgets(child.children);
+          }
+        });
+      };
+      this.getActiveScenes().forEach((scene) => releaseWidgets(scene.children));
       this.events.emit('pause', this);
       return this;
     }
@@ -6972,6 +7124,7 @@
 
     _simulate(delta) {
       if (document.hidden && this.pauseOnHidden) return this;
+      this.events.emit('preupdate', delta);
       // Collect first: a scene that stops itself in update() must not get
       // a physics step, and a scene launched now starts on the next frame.
       const running = this.getActiveScenes().filter((scene) => scene.status === 'running');
@@ -6981,7 +7134,6 @@
       if (alive.length) this.physics.step(delta, alive);
       this.tweens.update(delta);
       this.time.update(delta);
-      this.events.emit('preupdate', delta);
       this.events.emit('postupdate', delta);
       return this;
     }
@@ -7342,9 +7494,11 @@
           'existing'
         ],
         physics:
-          'AABB world: body enablePhysics({...}), setVelocity, setGravityY, setBounce, setImmovable, collideWorldBounds; collisionGroup/collidesWith and world.setCollisionMatrix for layers; world.collide/overlap/addCollider/raycast/collideTilemap/moveTo',
+          'AABB world: body enablePhysics({...}), setVelocity, setGravityY, setBounce, setImmovable, collideWorldBounds; collisionGroup/collidesWith and world.setCollisionMatrix for layers; world.collide/overlap/addCollider, raycast/raycastAll, queryRect/overlapRect, queryPoint/overlapPoint, queryCircle/overlapCircle, collideTilemap/addTilemapCollider, moveTo',
         input:
-          'input.isDown(code), isJustDown, addAction(name, codes), addKeyCombo(name, codes), actionDown(name), pointer {x,y,worldX,worldY,isDown,justDown,button}, object.setInteractive({ onClick, onHover, onOut }), enableDrag(object), gamepad helpers; only running scenes receive pointer input, scene.setBlockInput(true) blocks the scenes below, game.pause() blocks widget input',
+          'input.isDown(code), isJustDown, addAction(name, codes), addKeyCombo(name, codes), actionDown(name), pointer {x,y,worldX,worldY,isDown,justDown,button}, wheelDelta, object.setInteractive({ onClick, onHover, onOut }), enableDrag(object), gamepad helpers; key events in HTML input/textarea/select/contentEditable are ignored; only running scenes receive pointer input, scene.setBlockInput(true) blocks the scenes below, game.pause() blocks widget input',
+        math:
+          'Chroms.Math: clamp, clamp01, lerp, inverseLerp, map, smoothstep, moveTowards, normalizeAngle, lerpAngle, pingPong, roundTo, sign, wrap, snap, degToRad, radToDeg, angleBetween, distanceBetween, distanceSq, rotate, randomInt, randomFloat, pick, shuffle, percent',
         tweens:
           'scene.tweens.add({ targets, x, y, alpha, duration, ease, yoyo, repeat, delay, onComplete, onStop })',
         timers: 'scene.time.delayedCall(ms, fn), scene.time.addEvent({ delay, loop, callback })',
@@ -7368,10 +7522,19 @@
       },
       scenesMulti:
         'scene.launch(key) starts a scene on top of the running ones; game.getActiveScenes() returns the stack, scene.bringToTop() reorders it, scene.isActive() checks membership; scene.setBlockInput(true) makes a modal scene swallow pointer input for the scenes below; starts requested while assets load are queued (event scene-queued)',
+      limitations: [
+        'Canvas 2D only: no WebGL renderer, custom shaders or GPU batching.',
+        'AABB physics only: rotated sprites keep their unrotated box and isCircle is cosmetic; no joints. Body.setAllowSleep() is a compatibility no-op.',
+        'One camera per scene; no camera rotation or split-screen.',
+        'No TMX/Tiled importer, UI layout system, scroll views or text-input widgets.',
+        'Widgets and drag use one primary pointer at a time; simultaneous two-thumb widget input is not supported.'
+      ],
       gotchas: [
         'All active scenes share one physics world and one input pointer; a paused or sleeping scene has its bodies frozen automatically.',
         'Pointer input only reaches running scenes: game.pause() disables widget/setInteractive input, and scene.setBlockInput(true) blocks the scenes below it.',
         'Physics is AABB only; rotated sprites use their unrotated box.',
+        'Spatial queries skip disabled bodies and inactive/destroyed objects. raycast/raycastAll skip sensors unless includeSensors: true; rect/point/circle queries include sensors unless includeSensors: false.',
+        'game.events "preupdate" fires before scene updates and physics; "postupdate" fires after physics, global tweens and global timers.',
         'Call scene.physics.collide/addCollider once; the world checks the pair every fixed step.',
         'Set velocities in update(); the physics step runs after scene.update.',
         'Scene tweens/timers are destroyed on scene switch; use game.tweens/game.time for global ones.',
