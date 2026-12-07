@@ -41,6 +41,11 @@ A bug-fix and consistency release following the 1.3.0 review. All changes are ba
 - `game.events` `preupdate` now fires before scene updates and physics; previously it fired immediately before `postupdate` after the whole simulation step.
 - `Scene._render()` wraps the HUD pass and camera overlays in an outer `try/finally`, so a throwing screen-space child can no longer leak a `ctx.save()` or `camera.backgroundColor` fill style onto the canvas stack.
 
+### Tooling
+
+- `build.js`, `scripts/bump-version.js` and `test/release.js` normalize CRLF line endings, so a Windows checkout produces the same bundle bytes as Linux and the bump script finds its patterns there. Added `.gitattributes` (`* text=auto eol=lf`) so future checkouts stay LF.
+- Added a GitHub Actions CI workflow that rebuilds the bundle, checks it is byte-identical to `src/*.js`, and runs `npm run check`, `npm test` and `git diff --check` on Ubuntu and Windows for every pull request and push to `main`.
+
 ### Docs, manifests and tests
 
 - Removed a duplicate top-level `"mathHelpers"` key in `docs/api.json` that caused `JSON.parse` to discard the 1.3.0 math helper entries; documented `Game.setProjectConfig`/`getProjectConfig`, `GameObject.toLocal`/`inScreenSpace`/`isScreenSpace`, `Body.setAllowSleep`, `AnimationManager.forget`, `InputManager` interactive helpers, missing game events (`project-config`, `project-warning`, `action-down`, `action-up`) and the `api.json` `methods` schema convention.

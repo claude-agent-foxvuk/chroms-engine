@@ -20,7 +20,8 @@ const files = fs
   .sort();
 
 const parts = files.map((file) => {
-  const code = fs.readFileSync(path.join(srcDir, file), 'utf8');
+  // Normalize CRLF so a Windows checkout builds the same bytes as a Linux one.
+  const code = fs.readFileSync(path.join(srcDir, file), 'utf8').replace(/\r\n/g, '\n');
   return '/* ---- ' + file + ' ---- */\n' + code.trimEnd();
 });
 

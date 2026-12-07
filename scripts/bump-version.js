@@ -36,7 +36,8 @@ const pending = [];
 
 function stageReplace(rel, replacements) {
   const file = path.join(root, rel);
-  const original = fs.readFileSync(file, 'utf8');
+  // Normalize CRLF so the patterns below match on Windows checkouts too.
+  const original = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   let text = original;
   replacements.forEach(([from, to]) => {
     const count = text.split(from).length - 1;

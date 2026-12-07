@@ -1,5 +1,7 @@
 # Chroms Engine v1.3.1
 
+[![CI](https://github.com/claude-agent-foxvuk/chroms-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/claude-agent-foxvuk/chroms-engine/actions/workflows/ci.yml)
+
 A small, dependency-free 2D game engine for the browser. It renders with Canvas 2D, ships as one file, and is designed for two audiences: people who want a readable API, and AI agents that need a predictable, documented surface.
 
 The API is **inspired by Phaser 3** — `Scene` subclasses with `preload`/`create`/`update`, an `add` factory, groups, tweens, timers, a camera and AABB physics. The implementation is independent: Phaser is not bundled, required or imported, and Chroms stays Canvas 2D only.
@@ -182,6 +184,8 @@ npm run build       # rebuild chroms.js from src/*.js
 npm run check       # syntax-check bundle, CLI and bump script
 npm test            # smoke + engine regressions + CLI + long-session soak + release checks
 node test/soak.js   # 5,400-frame soak run with steady-state leak counters and frame timing
+
+CI runs the same rebuild, syntax and test checks on Ubuntu and Windows for every pull request and every push to `main`.
 ```
 
 Serve the folder with any static server for JSON/audio assets:

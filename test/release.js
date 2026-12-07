@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 
 const pkg = require(path.join(root, 'package.json'));
 const project = JSON.parse(read('chroms.config.json'));
@@ -44,7 +44,7 @@ const srcFiles = fs
   .filter((file) => file.endsWith('.js'))
   .sort();
 const parts = srcFiles.map(
-  (file) => '/* ---- ' + file + ' ---- */\n' + fs.readFileSync(path.join(srcDir, file), 'utf8').trimEnd()
+  (file) => '/* ---- ' + file + ' ---- */\n' + fs.readFileSync(path.join(srcDir, file), 'utf8').replace(/\r\n/g, '\n').trimEnd()
 );
 const expectedBundle =
   '/*! Chroms Engine v' + pkg.version + ' | docs: docs/en/index.md / docs/ru/index.md */\n' +
