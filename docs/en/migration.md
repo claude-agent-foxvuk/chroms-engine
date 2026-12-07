@@ -4,6 +4,16 @@ Most of this page covers v1.0 → v1.1, because that release changed behavior. v
 
 v1.1 keeps the four public v1.0 concepts (`Chroms.Game`, `Chroms.Scene`, `Chroms.Sprite`, `Chroms.Text`) and the shape of `this.add` / `this.physics`, so most small games run unchanged. This page lists the behavioral differences that can still surprise you.
 
+## Upgrading to 1.3.1
+
+1.3.1 is a bugfix and consistency patch: no removed or renamed APIs. Drop in the new `chroms.js` (or run `chroms use 1.3.1`). Five behavioral details to check:
+
+- **Physics queries ignore disabled/inactive/destroyed bodies.** `raycast`, `raycastAll`, `queryRect/Point/Circle` and `overlapRect/Point/Circle` now skip `body.setEnabled(false)` bodies and objects with `active === false` or `destroyed === true`. If you used spatial queries to detect pooled-inactive objects, keep them `active` or filter through `targets` explicitly.
+- **`game.events` `preupdate` order.** `preupdate` now fires at the start of simulation (before scene updates, timers/tweens and physics) instead of after physics. `postupdate` still fires after physics and global tweens/timers.
+- **Drag lifecycle callbacks.** `input.disableDrag(object)`, `object.destroy()` and `game.pause()` end an active drag immediately and call `onDragEnd` once (previously `disableDrag` dropped the drag silently and `destroy()` leaked a drag target). Guard against the object already being destroyed inside `onDragEnd` before calling further methods on it.
+- **Widget state resets.** `Joystick` (value + `onChange`), `Button` (`pressed`/`hovered`) and `Slider` (`dragging`) reset when a modal scene blocks input, on `game.pause()`, and on `widget.setActive(false)`.
+- **CLI `status` without a lock file.** `chroms status` in an unmanaged project now checks `chroms.js` against `manifest.engine` too, exiting `2` when `chroms.js` is missing, has no recognizable version banner, or is out of range (previously unmanaged projects exited `0`). `versions` hides pre-release tags, `use` accepts `v1.3.1`, and cache corruption is healed automatically via `.sha256` sidecars.
+
 ## Upgrading to 1.3.0
 
 1.3.0 is additive for gameplay code: new math helpers and physics queries, stricter asset and spritesheet checks, and an optional CLI. Three details can still matter:
@@ -12,7 +22,7 @@ v1.1 keeps the four public v1.0 concepts (`Chroms.Game`, `Chroms.Scene`, `Chroms
 - Bare and wildcard ranges such as `1.2` and `1.2.x` now match every patch release in that prefix. Before, `1.2` matched only `1.2.0`. Ranges with operators (`^`, `~`, `>=`, `<=`, `>`, `<`) are unchanged, and malformed forms such as `1.*.3` are rejected.
 - Collision and tilemap callbacks still fire once per frame even though physics can run several substeps. The world now resolves contacts inside each substep so fast bodies and tilemaps no longer tunnel.
 
-The optional `chroms` CLI (Node.js 18+) pins an exact engine version in `chroms.lock.json`; see [the project manager guide](project-manager.md). It is not part of the browser runtime, and projects without a lock file keep working as before.
+The optional `chroms` CLI (Node.js 18+) pins an exact engine version in `chroms.lock.json`; see [the project manager guide](project-manager.md). It is not part of the browser runtime, and projects without a lock file run unchanged (from 1.3.1, `chroms status` still validates their `chroms.js` against `engine`).
 
 ## Running v1.0 code
 

@@ -60,6 +60,8 @@ this.input.capture(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'])
 this.input.releaseCapture('Space');
 ```
 
+События клавиатуры, пришедшие в HTML-элементы `input`, `textarea`, `select` или `contentEditable`, игнорируются: печать в формах на странице не управляет игрой и не блокируется через `preventDefault()`. Если клавиша была зажата до перевода фокуса в поле ввода, `keyup` над полем всё равно корректно её отпустит. Потеря фокуса окна (`blur`) сбрасывает зажатые клавиши, указатели и перетаскивание и эмитит `action-up` для удерживаемых действий.
+
 ## Указатель и тач
 
 ```js
@@ -75,7 +77,7 @@ this.input.wheelDelta;
 this.input.pointers;  // Map<pointerId, {x, y, isDown}>
 ```
 
-`worldX/worldY` обновляются в начале каждого обновления сцены, поэтому актуальны внутри `update()`, кнопок и джойстика. События `pointerdown`, `pointermove`, `pointerup` обрабатываются на холсте: мышь, перо и касания используют один API. Второй палец виден в `input.pointers`, основной указатель следует за первым активным нажатием.
+`worldX/worldY` обновляются в начале обновления каждой сцены; при нескольких активных сценах они соответствуют камере последней обновлённой сцены (виджеты `Button`/`Joystick`/`Slider`/`Toggle` переводят координаты через камеру своей сцены). `wheelDelta` суммирует все события колеса за кадр и сбрасывается в `0` после кадра. Мышь, перо и касания используют единый API (`pointerdown`, `pointermove`, `pointerup`/`pointercancel`). Остальные пальцы видны в `input.pointers`; если основной палец отпущен, пока другой ещё касается экрана, роль основного указателя переходит к оставшемуся касанию (активное перетаскивание при этом завершается). Виджеты по-прежнему работают с одним основным указателем.
 
 ```js
 update() {
@@ -104,7 +106,7 @@ this.input.disableDrag(this.card);
 // или: this.card.setDraggable(true, { onDragEnd: ... });
 ```
 
-HUD-объекты перетаскиваются в экранных координатах, мировые — в мировых. Физические ограничения не применяются: объект позиционируется напрямую.
+HUD-объекты перетаскиваются в экранных координатах, мировые — в мировых. Физические ограничения не применяются: объект позиционируется напрямую. `object.destroy()` автоматически убирает объект из списка перетаскиваемых и корректно завершает активное перетаскивание (`isDragged` сбрасывается, `onDragEnd` вызывается один раз, поэтому вызывать `destroy()` внутри `onDragEnd` безопасно). `disableDrag()` и `game.pause()` тоже сразу завершают активное перетаскивание.
 
 ### Интерактивные объекты
 
@@ -291,20 +293,21 @@ if (hit) {
 }
 ```
 
-Без `targets` проверяются все тела. Побеждает ближайшее попадание.
+Без `targets` проверяются все тела. Побеждает ближайшее попадание. `raycastAll(x1, y1, x2, y2, options?)` возвращает все попадания от ближайшего к дальнему.
 
 ### Запросы
 
 ```js
-const bodies = this.physics.queryRect(100, 100, 200, 200);
-const underPointer = this.physics.queryPoint(pointer.worldX, pointer.worldY);
-const nearby = this.physics.queryCircle(player.x, player.y, 120);
-const anyInArea = this.physics.overlapRect(100, 100, 200, 200);
-const anyAtPoint = this.physics.overlapPoint(pointer.worldX, pointer.worldY);
-const anyNearby = this.physics.overlapCircle(player.x, player.y, 120);
+const opts = { targets: this.enemies, includeSensors: true }; // оба поля необязательны
+const bodies = this.physics.queryRect(100, 100, 200, 200, opts);
+const underPointer = this.physics.queryPoint(pointer.worldX, pointer.worldY, opts);
+const nearby = this.physics.queryCircle(player.x, player.y, 120, opts);
+const anyInArea = this.physics.overlapRect(100, 100, 200, 200, opts);
+const anyAtPoint = this.physics.overlapPoint(pointer.worldX, pointer.worldY, opts);
+const anyNearby = this.physics.overlapCircle(player.x, player.y, 120, opts);
 ```
 
-`queryRect`, `queryPoint` и `queryCircle` возвращают `Body[]`; объект доступен через `.object`. `overlapRect`, `overlapPoint` и `overlapCircle` возвращают boolean. В круговые запросы можно передать `{ targets }` для фильтрации тел. Учитываются только зарегистрированные тела (простые объекты в мире не проверяются).
+`queryRect`, `queryPoint` и `queryCircle` возвращают `Body[]`; объект доступен через `.object`. `overlapRect`, `overlapPoint` и `overlapCircle` возвращают boolean и завершаются на первом совпадении без лишних аллокаций. Все пространственные запросы (включая `raycast` / `raycastAll`) принимают `{ targets, includeSensors }` и пропускают выключенные тела (`body.setEnabled(false)`), а также неактивные (`setActive(false)`) и уничтоженные объекты. Дефолты по сенсорам различаются намеренно: лучи пропускают сенсоры без `includeSensors: true`, а запросы rect/point/circle включают сенсоры, если явно не передать `includeSensors: false` (удобно для проверки сбора предметов и триггеров). `queryCircle` / `overlapCircle` проверяют точное расстояние от круга до AABB. Учитываются только зарегистрированные тела.
 
 ### Коллизии с тайлмапом
 
@@ -354,7 +357,7 @@ if (this.input.isJustDown('Space') && this.player.body.blocked.down) {
 ### Ограничения
 
 - Только AABB: нет повёрнутых тел, полигонов и суставов.
-- Нет continuous collision detection; очень быстрые объекты могут проскочить. Уменьшайте `physics.fixedStep`, размеры тел или используйте лучи.
+- Swept-AABB перехватывает быстрые тела, пересекающие другие тела или твёрдые тайлы внутри подшага интеграции; при экстремальных скоростях уменьшайте `physics.fixedStep` или используйте лучи.
 - Сенсоры не расталкиваются, но всё равно требуют зарегистрированного коллайдера.
-- `isCircle` не меняет форму коллизии.
+- `isCircle` не меняет форму коллизии, а `body.setAllowSleep()` — заглушка для совместимости (тела не засыпают). `object.enablePhysics()` возвращает `Body`, а не игровой объект — вызывайте его до цепочки методов спрайта.
 - Физический мир один для всех активных сцен, поэтому `setBounds()`, гравитация и коллайдеры глобальны. Чтобы заморозить тела сцены, приостановите её или усыпите, а для разных границ используйте `setCollideWorldBounds(false)` с ручными пределами тел.

@@ -230,9 +230,9 @@ this.game.pause();
 this.game.resume();
 this.game.togglePause();
 
-this.scene.restart();       // пересобрать текущую сцену
-this.scene.start('Menu');   // уничтожить эту сцену и начать другую
-this.scene.start('Menu', {}, { fade: 300 });
+this.restart();             // пересобрать текущую сцену (прямо на Scene, без `this.scene`)
+this.start('Menu');         // уничтожить эту сцену и начать другую
+this.start('Menu', {}, { fade: 300 });
 ```
 
 При переключении сцены Chroms уничтожает объекты предыдущей сцены и очищает её твины и таймеры. Глобальные `game.tweens`, `game.time`, `game.anims`, `game.storage` и `game.sound` сохраняются.

@@ -345,6 +345,14 @@
     }
   }
 
+  /** True when keyboard events belong to a form field or editable element. */
+  function isEditableTarget(target) {
+    if (!target) return false;
+    const tag = target.tagName || target.nodeName;
+    if (typeof tag === 'string' && /^(INPUT|TEXTAREA|SELECT)$/i.test(tag)) return true;
+    return !!target.isContentEditable;
+  }
+
   /**
    * Keyboard + pointer + gamepad input. Frame state (`justDown` / `justUp`)
    * is cleared automatically at the end of every game loop.
@@ -389,7 +397,7 @@
       };
 
       on(global, 'keydown', (e) => {
-        if (!this.enabled) return;
+        if (!this.enabled || isEditableTarget(e.target)) return;
         if (this.capturedCodes.has(e.code)) e.preventDefault();
         if (!this.keys[e.code]) {
           this.justPressed[e.code] = true;
@@ -399,7 +407,9 @@
       });
       on(global, 'keyup', (e) => {
         if (!this.enabled) return;
-        if (this.capturedCodes.has(e.code)) e.preventDefault();
+        // Still release a key that was held before focus moved into a form
+        // field, but never block typing in editable elements.
+        if (!isEditableTarget(e.target) && this.capturedCodes.has(e.code)) e.preventDefault();
         if (this.keys[e.code]) {
           this.justReleased[e.code] = true;
           this._emitAction(e.code, 'up');
@@ -409,6 +419,9 @@
       on(global, 'blur', () => {
         // A tab switch can swallow the keyup/pointerup events; drop the held
         // state so keys, drags and justDown cannot stick.
+        Object.keys(this.keys).forEach((code) => {
+          if (this.keys[code]) this._emitAction(code, 'up');
+        });
         this.keys = {};
         this.justPressed = {};
         this.justReleased = {};
@@ -455,18 +468,37 @@
           if (this.pointers.has(e.pointerId)) this.pointers.delete(e.pointerId);
           if (e.pointerId !== this._primaryPointerId) return;
         }
+        if (this._dragging) this._endDrag();
+        if (e) {
+          // Another finger is still on the screen: hand primary tracking to
+          // the most recent remaining touch instead of reporting all-up.
+          let nextId = null;
+          let nextPoint = null;
+          this.pointers.forEach((point, id) => {
+            if (point.isDown !== false) {
+              nextId = id;
+              nextPoint = point;
+            }
+          });
+          if (nextId !== null) {
+            this._primaryPointerId = nextId;
+            this.pointer.x = nextPoint.x;
+            this.pointer.y = nextPoint.y;
+            this.pointer.isDown = true;
+            return;
+          }
+        }
         this._primaryPointerId = null;
         if (this.pointer.isDown) {
           this.pointer.justUp = true;
           this.pointer.isDown = false;
         }
-        if (this._dragging) this._endDrag();
       };
       on(global, 'pointerup', releasePointer);
       on(global, 'pointercancel', releasePointer);
       on(canvas, 'wheel', (e) => {
         if (!this.enabled) return;
-        this.wheelDelta = e.deltaY;
+        this.wheelDelta += e.deltaY;
       });
       on(canvas, 'contextmenu', (e) => e.preventDefault());
     }
@@ -713,7 +745,7 @@
     }
     disableDrag(object) {
       this._dragTargets = this._dragTargets.filter((item) => item !== object);
-      if (this._dragging && this._dragging.object === object) this._dragging = null;
+      if (this._dragging && this._dragging.object === object) this._endDrag();
       return this;
     }
     _hitTest(object, x, y) {

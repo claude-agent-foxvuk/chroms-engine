@@ -167,6 +167,7 @@
       this.enabled = !!value;
       return this;
     }
+    /** Compatibility no-op for Phaser-style code: Chroms bodies do not sleep. */
     setAllowSleep() {
       return this;
     }
@@ -533,23 +534,46 @@
       return { time: entry, axis: xEntry > yEntry ? 'x' : 'y' };
     }
 
+    /**
+     * Shared target resolution for one-shot spatial queries. Raycasts skip
+     * sensors unless `includeSensors: true`; area/point queries include sensors
+     * unless `includeSensors: false` is passed explicitly.
+     */
+    _queryContext(options, defaultIncludeSensors) {
+      const opts = options || {};
+      const includeSensors =
+        opts.includeSensors === undefined ? defaultIncludeSensors : !!opts.includeSensors;
+      return {
+        bodies: opts.targets ? this._bodiesOf(opts.targets) : this.bodies,
+        includeSensors
+      };
+    }
+    _isQueryable(body, includeSensors) {
+      return !!(
+        body &&
+        body.enabled !== false &&
+        body.active !== false &&
+        (!body.object || (body.object.active !== false && !body.object.destroyed)) &&
+        (includeSensors || !body.isSensor)
+      );
+    }
+
     /** Cast a ray and return the nearest hit, or null. */
     raycast(x1, y1, x2, y2, options) {
       return this.raycastAll(x1, y1, x2, y2, options)[0] || null;
     }
     /** Cast a ray and return every hit sorted from nearest to farthest. */
     raycastAll(x1, y1, x2, y2, options) {
-      const opts = options || {};
       const dx = x2 - x1;
       const dy = y2 - y1;
       const length = Math.hypot(dx, dy);
-      if (length === 0) return [];
+      if (!Number.isFinite(length) || length === 0) return [];
       const dirX = dx / length;
       const dirY = dy / length;
-      const targets = opts.targets ? this._bodiesOf(opts.targets) : this.bodies;
+      const query = this._queryContext(options, false);
       const hits = [];
-      targets.forEach((body) => {
-        if (!body.enabled || (body.isSensor && !opts.includeSensors)) return;
+      query.bodies.forEach((body) => {
+        if (!this._isQueryable(body, query.includeSensors)) return;
         const rect = { x: body.x, y: body.y, width: body.width, height: body.height };
         const hit = this._rayVsRect(x1, y1, dirX, dirY, length, rect);
         if (hit) {
@@ -604,45 +628,69 @@
       return { distance: tmin, normalX, normalY };
     }
 
-    queryRect(x, y, width, height) {
-      const rect = { x, y, width, height };
-      return this.bodies.filter((body) => {
-        return (
-          body.x < rect.x + rect.width &&
-          body.x + body.width > rect.x &&
-          body.y < rect.y + rect.height &&
-          body.y + body.height > rect.y
-        );
-      });
-    }
-    overlapRect(x, y, width, height) {
-      return this.queryRect(x, y, width, height).length > 0;
-    }
-    queryPoint(x, y) {
-      return this.bodies.filter(
-        (body) => x >= body.x && x <= body.x + body.width && y >= body.y && y <= body.y + body.height
+    _rectHits(body, x, y, width, height) {
+      return (
+        body.x < x + width &&
+        body.x + body.width > x &&
+        body.y < y + height &&
+        body.y + body.height > y
       );
     }
-    overlapPoint(x, y) {
-      return this.queryPoint(x, y).length > 0;
+    queryRect(x, y, width, height, options) {
+      const query = this._queryContext(options, true);
+      return query.bodies.filter(
+        (body) =>
+          this._isQueryable(body, query.includeSensors) && this._rectHits(body, x, y, width, height)
+      );
+    }
+    overlapRect(x, y, width, height, options) {
+      const query = this._queryContext(options, true);
+      return query.bodies.some(
+        (body) =>
+          this._isQueryable(body, query.includeSensors) && this._rectHits(body, x, y, width, height)
+      );
+    }
+    _pointHits(body, x, y) {
+      return x >= body.x && x <= body.x + body.width && y >= body.y && y <= body.y + body.height;
+    }
+    queryPoint(x, y, options) {
+      const query = this._queryContext(options, true);
+      return query.bodies.filter(
+        (body) => this._isQueryable(body, query.includeSensors) && this._pointHits(body, x, y)
+      );
+    }
+    overlapPoint(x, y, options) {
+      const query = this._queryContext(options, true);
+      return query.bodies.some(
+        (body) => this._isQueryable(body, query.includeSensors) && this._pointHits(body, x, y)
+      );
+    }
+    _circleHits(body, x, y, radiusSq) {
+      const nearestX = Math.max(body.x, Math.min(x, body.x + body.width));
+      const nearestY = Math.max(body.y, Math.min(y, body.y + body.height));
+      return MathUtils.distanceSq(x, y, nearestX, nearestY) <= radiusSq;
     }
     /** Bodies whose AABB intersects a circle. Optional targets may be bodies, objects, groups or arrays. */
     queryCircle(x, y, radius, options) {
       const r = Number(radius);
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r) || r < 0) return [];
-      const opts = options || {};
-      const targets = opts.targets ? this._bodiesOf(opts.targets) : this.bodies;
+      const query = this._queryContext(options, true);
       const radiusSq = r * r;
-      return targets.filter((body) => {
-        if (!body || body.enabled === false || body.active === false || (body.object && body.object.active === false)) return false;
-        const nearestX = Math.max(body.x, Math.min(x, body.x + body.width));
-        const nearestY = Math.max(body.y, Math.min(y, body.y + body.height));
-        return MathUtils.distanceSq(x, y, nearestX, nearestY) <= radiusSq;
-      });
+      return query.bodies.filter(
+        (body) =>
+          this._isQueryable(body, query.includeSensors) && this._circleHits(body, x, y, radiusSq)
+      );
     }
     /** True when at least one active body intersects the circle. */
     overlapCircle(x, y, radius, options) {
-      return this.queryCircle(x, y, radius, options).length > 0;
+      const r = Number(radius);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(r) || r < 0) return false;
+      const query = this._queryContext(options, true);
+      const radiusSq = r * r;
+      return query.bodies.some(
+        (body) =>
+          this._isQueryable(body, query.includeSensors) && this._circleHits(body, x, y, radiusSq)
+      );
     }
 
     /** True when this body/tile pair was already reported during the current step. */

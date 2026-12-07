@@ -441,6 +441,19 @@
     }
     pause() {
       this.paused = true;
+      // Paused scenes do not run update(); drop pressed/dragging widget state
+      // now so releasing the pointer during the pause cannot fire a click on resume.
+      if (this.input && this.input._dragging) this.input._endDrag();
+      const releaseWidgets = (list) => {
+        (list || []).forEach((child) => {
+          if (!child) return;
+          if (typeof child._onInputBlocked === 'function') child._onInputBlocked();
+          if (child instanceof Container && Array.isArray(child.children)) {
+            releaseWidgets(child.children);
+          }
+        });
+      };
+      this.getActiveScenes().forEach((scene) => releaseWidgets(scene.children));
       this.events.emit('pause', this);
       return this;
     }
@@ -539,6 +552,7 @@
 
     _simulate(delta) {
       if (document.hidden && this.pauseOnHidden) return this;
+      this.events.emit('preupdate', delta);
       // Collect first: a scene that stops itself in update() must not get
       // a physics step, and a scene launched now starts on the next frame.
       const running = this.getActiveScenes().filter((scene) => scene.status === 'running');
@@ -548,7 +562,6 @@
       if (alive.length) this.physics.step(delta, alive);
       this.tweens.update(delta);
       this.time.update(delta);
-      this.events.emit('preupdate', delta);
       this.events.emit('postupdate', delta);
       return this;
     }
@@ -909,9 +922,11 @@
           'existing'
         ],
         physics:
-          'AABB world: body enablePhysics({...}), setVelocity, setGravityY, setBounce, setImmovable, collideWorldBounds; collisionGroup/collidesWith and world.setCollisionMatrix for layers; world.collide/overlap/addCollider/raycast/collideTilemap/moveTo',
+          'AABB world: body enablePhysics({...}), setVelocity, setGravityY, setBounce, setImmovable, collideWorldBounds; collisionGroup/collidesWith and world.setCollisionMatrix for layers; world.collide/overlap/addCollider, raycast/raycastAll, queryRect/overlapRect, queryPoint/overlapPoint, queryCircle/overlapCircle, collideTilemap/addTilemapCollider, moveTo',
         input:
-          'input.isDown(code), isJustDown, addAction(name, codes), addKeyCombo(name, codes), actionDown(name), pointer {x,y,worldX,worldY,isDown,justDown,button}, object.setInteractive({ onClick, onHover, onOut }), enableDrag(object), gamepad helpers; only running scenes receive pointer input, scene.setBlockInput(true) blocks the scenes below, game.pause() blocks widget input',
+          'input.isDown(code), isJustDown, addAction(name, codes), addKeyCombo(name, codes), actionDown(name), pointer {x,y,worldX,worldY,isDown,justDown,button}, wheelDelta, object.setInteractive({ onClick, onHover, onOut }), enableDrag(object), gamepad helpers; key events in HTML input/textarea/select/contentEditable are ignored; only running scenes receive pointer input, scene.setBlockInput(true) blocks the scenes below, game.pause() blocks widget input',
+        math:
+          'Chroms.Math: clamp, clamp01, lerp, inverseLerp, map, smoothstep, moveTowards, normalizeAngle, lerpAngle, pingPong, roundTo, sign, wrap, snap, degToRad, radToDeg, angleBetween, distanceBetween, distanceSq, rotate, randomInt, randomFloat, pick, shuffle, percent',
         tweens:
           'scene.tweens.add({ targets, x, y, alpha, duration, ease, yoyo, repeat, delay, onComplete, onStop })',
         timers: 'scene.time.delayedCall(ms, fn), scene.time.addEvent({ delay, loop, callback })',
@@ -935,10 +950,19 @@
       },
       scenesMulti:
         'scene.launch(key) starts a scene on top of the running ones; game.getActiveScenes() returns the stack, scene.bringToTop() reorders it, scene.isActive() checks membership; scene.setBlockInput(true) makes a modal scene swallow pointer input for the scenes below; starts requested while assets load are queued (event scene-queued)',
+      limitations: [
+        'Canvas 2D only: no WebGL renderer, custom shaders or GPU batching.',
+        'AABB physics only: rotated sprites keep their unrotated box and isCircle is cosmetic; no joints. Body.setAllowSleep() is a compatibility no-op.',
+        'One camera per scene; no camera rotation or split-screen.',
+        'No TMX/Tiled importer, UI layout system, scroll views or text-input widgets.',
+        'Widgets and drag use one primary pointer at a time; simultaneous two-thumb widget input is not supported.'
+      ],
       gotchas: [
         'All active scenes share one physics world and one input pointer; a paused or sleeping scene has its bodies frozen automatically.',
         'Pointer input only reaches running scenes: game.pause() disables widget/setInteractive input, and scene.setBlockInput(true) blocks the scenes below it.',
         'Physics is AABB only; rotated sprites use their unrotated box.',
+        'Spatial queries skip disabled bodies and inactive/destroyed objects. raycast/raycastAll skip sensors unless includeSensors: true; rect/point/circle queries include sensors unless includeSensors: false.',
+        'game.events "preupdate" fires before scene updates and physics; "postupdate" fires after physics, global tweens and global timers.',
         'Call scene.physics.collide/addCollider once; the world checks the pair every fixed step.',
         'Set velocities in update(); the physics step runs after scene.update.',
         'Scene tweens/timers are destroyed on scene switch; use game.tweens/game.time for global ones.',

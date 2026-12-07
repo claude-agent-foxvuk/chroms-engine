@@ -163,7 +163,7 @@ global.localStorage = (() => {
 })();
 
 const Chroms = require(path.join(__dirname, '..', 'chroms.js'));
-assert.strictEqual(Chroms.version, '1.3.0');
+assert.strictEqual(Chroms.version, require('../package.json').version);
 assert.ok(Chroms.describe().systems.physics.includes('AABB'));
 assert.strictEqual(Chroms.describe().projectManager.command, 'chroms');
 
@@ -348,9 +348,15 @@ sceneRef.input._dragMove();
 assert.ok(sceneRef.target.x > 500, 'drag should move the object');
 sceneRef.input._endDrag();
 
-// Button click using direct pointer state.
-sceneRef.input.pointer.worldX = 450;
-sceneRef.input.pointer.worldY = 510;
+// Button click using direct pointer state (screen + world kept consistent).
+const setWorldPointer = (x, y) => {
+  const screen = sceneRef.camera.worldToScreen(x, y);
+  sceneRef.input.pointer.x = screen.x;
+  sceneRef.input.pointer.y = screen.y;
+  sceneRef.input.pointer.worldX = x;
+  sceneRef.input.pointer.worldY = y;
+};
+setWorldPointer(450, 510);
 sceneRef.input.pointer.justDown = true;
 sceneRef.input.pointer.isDown = true;
 sceneRef.button.update(0.016);
@@ -628,8 +634,7 @@ let sliderValue = null;
 slider.onChange = (value) => {
   sliderValue = value;
 };
-sceneRef.input.pointer.worldX = 200;
-sceneRef.input.pointer.worldY = 570;
+setWorldPointer(200, 570);
 sceneRef.input.pointer.isDown = true;
 sceneRef.input.pointer.justDown = true;
 slider.update(0.016);
@@ -656,8 +661,7 @@ const toggle = sceneRef.add.toggle(300, 560, {
     toggled = value;
   }
 });
-sceneRef.input.pointer.worldX = 310;
-sceneRef.input.pointer.worldY = 570;
+setWorldPointer(310, 570);
 sceneRef.input.pointer.isDown = true;
 sceneRef.input.pointer.justDown = true;
 toggle.update(0.016);

@@ -277,7 +277,7 @@ this.camera.shake(300, 10);
 this.camera.flash('rgba(243,139,168,0.3)', 200);
 this.camera.zoomTo(1.6, 600, 'sine.inOut');
 
-this.camera.fadeOut(400, '#000000', () => this.scene.start('Next'));
+this.camera.fadeOut(400, '#000000', () => this.start('Next'));
 this.camera.fadeIn(400);
 ```
 

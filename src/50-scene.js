@@ -845,21 +845,28 @@
           ctx.fillStyle = camera.backgroundColor;
           ctx.fillRect(0, 0, camera.width, camera.height);
         }
-        camera.apply(ctx);
-        this.events.emit('prerender', ctx);
+        ctx.save();
+        try {
+          camera.apply(ctx);
+          this.events.emit('prerender', ctx);
+          objects.forEach((child) => {
+            if (child.destroyed || child.visible === false || child.isScreenSpace()) return;
+            child.render(ctx);
+          });
+          this.events.emit('render', ctx);
+        } finally {
+          // A throwing world child must not leave the camera transform on the stack.
+          ctx.restore();
+        }
+        // HUD children and camera overlays share the outer save/restore so a
+        // throwing screen-space child cannot leak canvas state either.
         objects.forEach((child) => {
-          if (child.destroyed || child.visible === false || child.isScreenSpace()) return;
+          if (child.destroyed || child.visible === false || !child.isScreenSpace()) return;
           child.render(ctx);
         });
-        this.events.emit('render', ctx);
+        camera._drawOverlays(ctx);
       } finally {
-        // A throwing child must not leave the camera transform on the stack.
         ctx.restore();
       }
-      objects.forEach((child) => {
-        if (child.destroyed || child.visible === false || !child.isScreenSpace()) return;
-        child.render(ctx);
-      });
-      camera._drawOverlays(ctx);
     }
   }

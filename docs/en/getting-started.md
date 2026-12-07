@@ -241,9 +241,9 @@ if (this.score > best) this.game.storage.save('best', this.score);
 this.game.pause();
 this.game.resume();
 this.game.togglePause();
-this.scene.restart();           // rebuild the current scene
-this.scene.start('Menu');       // destroy this scene and start another
-this.scene.start('Menu', {}, { fade: 300 });
+this.restart();                 // rebuild the current scene (on Scene, no `this.scene`)
+this.start('Menu');             // destroy this scene and start another
+this.start('Menu', {}, { fade: 300 });
 ```
 
 When you switch scenes Chroms destroys the previous scene's objects and clears its tweens and timers. Global `game.tweens`, `game.time`, `game.anims`, `game.storage` and `game.sound` survive.

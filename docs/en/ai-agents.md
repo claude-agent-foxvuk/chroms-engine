@@ -6,8 +6,8 @@ Chroms is designed to be written by LLMs without guesswork. This page is the sho
 
 1. This file.
 2. [`../llms.txt`](../llms.txt) — compact API map.
-3. [`../api.json`](../api.json) — machine-readable classes and methods.
-4. At runtime: `console.log(Chroms.describe())` returns the same manifest the engine ships.
+3. [`../api.json`](../api.json) — machine-readable classes and methods (`classes.*.methods` is `{ signature: description }` for `Game`/`Scene` and `string[]` for other classes; subclasses inherit from `extends`).
+4. At runtime: `console.log(Chroms.describe())` returns the runtime manifest, including `limitations`.
 
 The engine is a classic script. Do not use `import`/`require` in browser code. All APIs are on `window.Chroms`. There is no JSX, no TypeScript and no bundler.
 
@@ -50,8 +50,11 @@ If the prompt does not provide assets, build everything from `add.rect`, `add.ci
 - Coordinates: pixels, top-left origin, `y` down.
 - `object.angle` and `setAngle()` are degrees. `Math.atan2` and `Math.angleBetween` return radians.
 - Tween/timer/camera-effect durations are milliseconds. `update(dt)` receives seconds.
-- Physics is AABB. Rotation and `setOrigin` do not affect the body. `isCircle` is cosmetic.
+- Physics is AABB. Rotation and `setOrigin` do not affect the body. `isCircle` is cosmetic; `body.setAllowSleep()` is a no-op.
+- `object.enablePhysics(cfg)` returns the **`Body`**, not the object — call `obj.enablePhysics(...)` first, then chain `obj.play()`/`setTint()` on `obj`.
+- Scene control methods live directly on `Scene`: `this.start()`, `this.launch()`, `this.restart()` (NOT `this.scene.start()` as in Phaser).
 - Physics steps **after** `update()`. Collision events and `body.blocked` appear after the step.
+- Spatial queries (`raycastAll`, `queryRect/Point/Circle`, `overlapRect/Point/Circle`) take `{ targets, includeSensors }` and skip disabled/inactive/destroyed bodies. Rays exclude sensors by default; area/point/circle include them unless `includeSensors: false`.
 - Register persistent colliders once in `create`, never inside `update`.
 - `physics.collide(a, b, cb)` separates; `physics.overlapPair(a, b, cb)` only reports. `physics.overlap(a, b)` is a boolean one-shot.
 - Scene switch/restart destroys all scene objects, bodies, scene tweens and scene timers.
@@ -91,7 +94,8 @@ this.physics.setBounds(0, 0, worldW, worldH);
 this.physics.addCollider(player, platforms);
 this.physics.overlapPair(player, coins, (player, coin) => {});
 this.physics.collideTilemap(player, map);
-this.physics.raycast(x1, y1, x2, y2, { targets });
+this.physics.raycast(x1, y1, x2, y2, { targets, includeSensors: false });
+this.physics.queryCircle(x, y, radius, { targets, includeSensors: true }); // Body[]
 
 // Input
 this.input.isDown('KeyA');
@@ -225,11 +229,15 @@ pickup(x, y) {
 | Loading JSON from `file://` | Serve over HTTP |
 | Keeping state in scene objects across `startScene` | It is destroyed; use `game.storage` or globals |
 | Reusing a scene's `scene.time` timer after restart | Timers are cleared; create new ones in `create` |
+| Chaining `.play()` after `enablePhysics()` | `enablePhysics()` returns `Body`; call it on its own line first |
+| Writing `this.scene.launch(...)` | Use `this.launch(...)` directly on `Chroms.Scene` |
+| Pooling with only `setActive(false)` | Also call `setVisible(false)` — `active=false` alone still renders |
+| Simultaneous two-thumb joystick + button | Widgets share one primary pointer; use keyboard/gamepad or custom multi-pointer logic |
 
 ## Validation loop for generated games
 
-1. Run `node --check chroms.js` after rebuilding if you edited sources (`node build.js`).
-2. Run `node test/smoke.js`; it exercises rendering, physics, tweens, timers, particles, groups, tilemaps, input and storage.
+1. Run `npm run check` (rebuild first with `node build.js` if you edited `src/*`).
+2. Run `npm test`; it runs smoke, engine regression, CLI, 5,400-frame soak and release metadata/parity checks.
 3. Open `index.html` in a browser or serve the folder, and check the console for runtime errors.
 4. If no assets are available, verify every texture key has a color/shape fallback.
 5. Check the four numbers: canvas size, player spawn, world bounds and camera bounds.

@@ -13,6 +13,16 @@
     ctx.closePath();
   }
 
+  /** Pointer position in the owning scene's space (screen or its own camera). */
+  function widgetPointerPoint(object, input, pointer) {
+    if (input && typeof input._pointForObject === 'function') return input._pointForObject(object);
+    const screen = object.inScreenSpace();
+    return {
+      x: screen ? pointer.x : pointer.worldX,
+      y: screen ? pointer.y : pointer.worldY
+    };
+  }
+
   /**
    * Base class for everything drawn in a scene. Transform origin is the
    * top-left corner by default; `setOrigin()` changes that.
@@ -349,7 +359,10 @@
       if (this.destroyed) return this;
       this.destroyed = true;
       this.active = false;
-      if (this.scene && this.scene.input) this.scene.input.removeInteractive(this);
+      if (this.scene && this.scene.input) {
+        this.scene.input.removeInteractive(this);
+        this.scene.input.disableDrag(this);
+      }
       this.events.emit('destroy', this, fromScene);
       if (this.body) {
         this.body.destroy();
@@ -1275,17 +1288,32 @@
       }
       return this;
     }
+    setActive(value) {
+      super.setActive(value);
+      if (!this.active) {
+        this.hovered = false;
+        this.pressed = false;
+      }
+      return this;
+    }
     _containsPointer(pointer) {
       if (!this.scene || !this.scene.input) return false;
       if (!this.scene.input.sceneAcceptsInput(this.scene)) return false;
-      const px = this.inScreenSpace() ? pointer.x : pointer.worldX;
-      const py = this.inScreenSpace() ? pointer.y : pointer.worldY;
-      const local = this.toLocal(px, py);
+      const point = widgetPointerPoint(this, this.scene.input, pointer);
+      const local = this.toLocal(point.x, point.y);
       return local.x >= 0 && local.x <= this.width && local.y >= 0 && local.y <= this.height;
+    }
+    _onInputBlocked() {
+      this.hovered = false;
+      this.pressed = false;
     }
     update(dt) {
       if (!this.scene) return;
       const input = this.scene.input;
+      if (!input.sceneAcceptsInput(this.scene)) {
+        this._onInputBlocked();
+        return;
+      }
       const pointer = input.pointer;
       const inside = this.enabled && this._containsPointer(pointer);
       this.hovered = inside;
@@ -1348,17 +1376,31 @@
     get centerY() {
       return this.y + this.radius;
     }
+    _releaseTouch() {
+      const wasActive = this.activeTouch || this.magnitude !== 0;
+      this.activeTouch = false;
+      this.value.set(0, 0);
+      this.magnitude = 0;
+      if (wasActive && this.onChange) this.onChange(this.value, this);
+    }
+    _onInputBlocked() {
+      this._releaseTouch();
+    }
+    setActive(value) {
+      super.setActive(value);
+      if (!this.active) this._releaseTouch();
+      return this;
+    }
     update(dt) {
       if (!this.scene) return;
       const input = this.scene.input;
       if (!input.sceneAcceptsInput(this.scene)) {
-        this.activeTouch = false;
+        this._onInputBlocked();
         return;
       }
       const pointer = input.pointer;
-      const px = this.inScreenSpace() ? pointer.x : pointer.worldX;
-      const py = this.inScreenSpace() ? pointer.y : pointer.worldY;
-      const local = this.toLocal(px, py);
+      const point = widgetPointerPoint(this, input, pointer);
+      const local = this.toLocal(point.x, point.y);
       const dx = local.x - this.radius;
       const dy = local.y - this.radius;
       const distance = Math.hypot(dx, dy);
@@ -1448,10 +1490,17 @@
       if (this.disabled) this.dragging = false;
       return this;
     }
+    _onInputBlocked() {
+      this.dragging = false;
+    }
+    setActive(value) {
+      super.setActive(value);
+      if (!this.active) this.dragging = false;
+      return this;
+    }
     _pointerPoint(pointer) {
-      const px = this.inScreenSpace() ? pointer.x : pointer.worldX;
-      const py = this.inScreenSpace() ? pointer.y : pointer.worldY;
-      return this.toLocal(px, py);
+      const point = widgetPointerPoint(this, this.scene && this.scene.input, pointer);
+      return this.toLocal(point.x, point.y);
     }
     _contains(point) {
       const pad = this.knobRadius;
@@ -1463,7 +1512,11 @@
       );
     }
     update(dt) {
-      if (!this.scene || this.disabled) return;
+      if (!this.scene) return;
+      if (this.disabled) {
+        this.dragging = false;
+        return;
+      }
       const input = this.scene.input;
       if (!input.sceneAcceptsInput(this.scene)) {
         this.dragging = false;
@@ -1582,9 +1635,8 @@
     _contains(pointer) {
       if (!this.scene || !this.scene.input) return false;
       if (!this.scene.input.sceneAcceptsInput(this.scene)) return false;
-      const px = this.inScreenSpace() ? pointer.x : pointer.worldX;
-      const py = this.inScreenSpace() ? pointer.y : pointer.worldY;
-      const local = this.toLocal(px, py);
+      const point = widgetPointerPoint(this, this.scene.input, pointer);
+      const local = this.toLocal(point.x, point.y);
       return local.x >= 0 && local.x <= this.width && local.y >= 0 && local.y <= this.height;
     }
     update(dt) {

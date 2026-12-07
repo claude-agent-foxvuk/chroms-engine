@@ -87,7 +87,9 @@ loading: {
 
 ### События
 
-`ready`, `start`, `stop`, `pause`, `resume`, `preupdate`, `postupdate`, `scene-added`, `scene-start`, `scene-create`, `scene-stop`, `scene-launch`, `scene-bring-to-top`, `scene-sent-to-back`, `scene-load-progress`, `load-start`, `load-progress`, `load-complete`, `debug-toggle`, `visibility`, `resize`, `plugin-install`, `error` (`error`, `phase`), `destroy`.
+`ready`, `start`, `stop`, `pause`, `resume`, `preupdate`, `postupdate`, `scene-added`, `scene-start`, `scene-create`, `scene-stop`, `scene-launch`, `scene-bring-to-top`, `scene-sent-to-back`, `scene-queued`, `scene-load-progress`, `load-start`, `load-progress`, `load-complete`, `debug-toggle`, `visibility`, `resize`, `plugin-install`, `project-config`, `project-warning`, `action-down`, `action-up`, `error` (`error`, `phase`), `destroy`.
+
+Порядок кадра: `preupdate` (`delta`) вызывается **до** обновления сцен и физики; затем обновляются сцены (таймеры, твины, `fixedUpdate`, `update`, дети, камера), шагает физика, обновляются глобальные `game.tweens` / `game.time`, и в конце симуляции эмитится `postupdate` (`delta`). Перехваченная ошибка `update`/`render` ставит игру на паузу — после исправления вызовите `game.clearError()` и `game.resume()`. `game.pause()` сразу завершает активный drag и сбрасывает нажатое состояние виджетов.
 
 ### Масштаб
 
@@ -176,20 +178,21 @@ super({ key: 'PlayScene', updateChildren: false });
 ### Навигация и состояние
 
 ```js
-this.scene.start('Menu', { from: 'game' }, { fade: 300 });
-this.scene.restart();
-this.scene.stop();
-this.scene.pause();
-this.scene.resume();
-this.scene.sleep();
-this.scene.wake();
+this.start('Menu', { from: 'game' }, { fade: 300 });
+this.restart();
+this.stop();
+this.pause();
+this.resume();
+this.sleep();
+this.wake();
 
-this.scene.launch('Hud');   // оставить эту сцену работать, добавить сверху
-this.scene.bringToTop();    // поднять сцену в стеке
-this.scene.isActive();      // проверка членства
+this.launch('Hud');         // оставить эту сцену работать, добавить сверху
+this.bringToTop();          // поднять сцену в стеке
+this.sendToBack();          // опустить сцену вниз стека
+this.isActive();            // сцена активна (не на паузе/сне/остановлена)
 ```
 
-`start`/`restart` идут через менеджер игры: текущая сцена получает `shutdown`, её объекты уничтожаются. С `{ fade }` появляется затухание, затем переключение и проявление.
+В отличие от Phaser, методы управления сценой висят прямо на `Scene` (`this.start(...)`, а не `this.scene.start(...)`). `start`/`restart` идут через менеджер игры: текущая сцена получает `shutdown`, её объекты уничтожаются. С `{ fade }` появляется затухание, затем переключение и проявление.
 
 ```js
 game.startScene('PlayScene', { difficulty: 'hard' });

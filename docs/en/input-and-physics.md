@@ -64,6 +64,8 @@ this.input.capture(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'])
 this.input.releaseCapture('Space');
 ```
 
+Key events whose target is an HTML `input`, `textarea`, `select` or `contentEditable` element are ignored: typing in page forms neither drives game actions nor gets `preventDefault()`. A `keyup` over a form field still releases a key held before focus moved there. Window `blur` releases all held keys, pointers and drags and emits `action-up` for any held action.
+
 ## Pointer and touch
 
 ```js
@@ -79,7 +81,7 @@ this.input.wheelDelta;
 this.input.pointers;  // Map<pointerId, {x, y, isDown}>
 ```
 
-`worldX/worldY` are refreshed at the start of each scene update, so they are current inside `update()` and in button/joystick updates. Pointer events use `pointerdown`, `pointermove`, `pointerup` on the canvas, so mouse, pen and touch share one API. A second finger appears in `input.pointers` but the primary pointer tracks the first active press.
+`worldX/worldY` are refreshed at the start of each scene update; with several running scenes they reflect the last updated scene's camera (`Button`/`Joystick`/`Slider`/`Toggle` convert through their own scene's camera). `wheelDelta` accumulates all wheel events within a frame and resets to `0` after the frame. Pointer events use `pointerdown`, `pointermove`, `pointerup`/`pointercancel`, so mouse, pen and touch share one API. Additional fingers appear in `input.pointers`; when the primary touch lifts while another touch remains, primary tracking moves to the remaining touch (and any active drag ends). Widgets still use one primary pointer at a time.
 
 ```js
 update() {
@@ -108,7 +110,7 @@ this.input.disableDrag(this.card);
 // or: this.card.setDraggable(true, { onDragEnd: ... });
 ```
 
-Dragging uses screen coordinates for HUD objects and world coordinates for camera-space objects. It does not use physics constraints; the object is positioned directly.
+Dragging uses screen coordinates for HUD objects and world coordinates for camera-space objects. It does not use physics constraints; the object is positioned directly. `object.destroy()` automatically unregisters the object from drag targets and ends an active drag on it (resetting `isDragged` and firing `onDragEnd` once, so destroying the object inside `onDragEnd` is safe). `disableDrag()` and `game.pause()` also end an active drag immediately.
 
 ### Interactive objects
 
@@ -297,20 +299,21 @@ if (hit) {
 }
 ```
 
-Without `targets`, every body is tested. The nearest hit wins.
+Without `targets`, every body is tested. The nearest hit wins. `raycastAll(x1, y1, x2, y2, options?)` returns every hit sorted from nearest to farthest.
 
 ### Queries
 
 ```js
-const bodies = this.physics.queryRect(100, 100, 200, 200);
-const underPointer = this.physics.queryPoint(pointer.worldX, pointer.worldY);
-const nearby = this.physics.queryCircle(player.x, player.y, 120);
-const anyInArea = this.physics.overlapRect(100, 100, 200, 200);
-const anyAtPoint = this.physics.overlapPoint(pointer.worldX, pointer.worldY);
-const anyNearby = this.physics.overlapCircle(player.x, player.y, 120);
+const opts = { targets: this.enemies, includeSensors: true }; // both optional
+const bodies = this.physics.queryRect(100, 100, 200, 200, opts);
+const underPointer = this.physics.queryPoint(pointer.worldX, pointer.worldY, opts);
+const nearby = this.physics.queryCircle(player.x, player.y, 120, opts);
+const anyInArea = this.physics.overlapRect(100, 100, 200, 200, opts);
+const anyAtPoint = this.physics.overlapPoint(pointer.worldX, pointer.worldY, opts);
+const anyNearby = this.physics.overlapCircle(player.x, player.y, 120, opts);
 ```
 
-`queryRect`, `queryPoint` and `queryCircle` return `Body[]`; read `.object` for the game object. `overlapRect`, `overlapPoint` and `overlapCircle` return booleans. Circle queries may take `{ targets }` to filter bodies. Only registered bodies are returned (plain objects are not in the world).
+`queryRect`, `queryPoint` and `queryCircle` return `Body[]`; read `.object` for the game object. `overlapRect`, `overlapPoint` and `overlapCircle` return booleans and short-circuit on the first match. All spatial queries (including `raycast` / `raycastAll`) accept `{ targets, includeSensors }` and skip disabled bodies (`body.setEnabled(false)`) and inactive or destroyed objects (`setActive(false)`). Sensor defaults differ on purpose: raycasts exclude sensors unless `includeSensors: true`, while rect/point/circle queries include sensors unless `includeSensors: false` (convenient for pickup/trigger checks). `queryCircle` / `overlapCircle` test exact circle-vs-AABB distance. Only registered bodies are returned (plain objects are not in the world).
 
 ### Tilemap collision
 
@@ -360,7 +363,7 @@ Immovable bodies do not carry riders automatically. Move the platform manually a
 ### Limits
 
 - AABB only, no rotated bodies, no convex polygons, no joints/constraints.
-- No continuous collision detection; very fast objects can tunnel. Use smaller steps (`physics.fixedStep`), shorter bodies, or raycasts.
+- Swept-AABB catches fast bodies crossing other bodies or solid tiles within an integration substep; for extreme speeds or many substeps, prefer smaller `physics.fixedStep` or raycasts.
 - Sensors do not participate in separation but still need a registered collider to report.
-- `isCircle` does not change collision shape.
+- `isCircle` does not change collision shape, and `body.setAllowSleep()` is a compatibility no-op (bodies never sleep). `object.enablePhysics()` returns the `Body`, not the game object — call it before chaining sprite methods.
 - One physics world is shared by every active scene, so `setBounds()`, gravity and colliders are global. Pause or sleep a scene to freeze its bodies, and use `setCollideWorldBounds(false)` with per-body limits when two scenes need different borders.
